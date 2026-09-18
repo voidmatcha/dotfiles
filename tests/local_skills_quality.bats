@@ -53,16 +53,13 @@ from pathlib import Path
 
 root = Path(sys.argv[1])
 hangul = re.compile(r"[\u3131-\u318e\uac00-\ud7a3]")
-# humanize-korean is the skill that polishes AI-written Korean. Its body being
-# Korean is itself the "Korean-specific surface" this test allows.
 # llmwiki-curate edits a Korean vault. Its section headings ("## 실패한 시도
 # (다시 하지 말 것)") and CLI output are Korean, so the instructions have to
 # quote those strings verbatim.
 # job-watch uses the same vault. The design-note wikilink
 # ([[2026-08-15-채용-아카이빙-설계]]) and the view names ("관찰 중 / 지원 예정 /
 # 지원함") are Korean, so they are quoted as-is.
-allowed_trees = {"handover", "humanize-korean", "job-watch",
-                 "korean-technical-terminology", "llmwiki-curate",
+allowed_trees = {"handover", "job-watch", "llmwiki-curate",
                  "session-feedback-audit"}
 
 for path in sorted((root / "skills").rglob("*")):

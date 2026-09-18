@@ -1,6 +1,6 @@
 {
   "name": "local-skills",
-  "version": "0.1.19",
+  "version": "0.1.21",
   "description": "Local skills bundle for dotfiles verification, usage audits, code-intel readiness, worktree code-server links, verified local preview servers, work-scope safety, context/cache pressure checks, source provenance, verified handover with optional cmux/purplemux display backends, and runaway agent-process cleanup.",
   "author": {
     "name": "YONGJAE LEE",
@@ -48,21 +48,14 @@
     "jsonl",
     "korean-writing",
     "repeat-prevention",
-    "korean-technical-terminology",
-    "technical-writing",
-    "terminology-review",
-    "translationese",
     "session-feedback-audit",
     "session-log-audit",
-    "feedback-mining",
-    "humanize-korean",
-    "korean-humanizing",
-    "nontechnical-korean"
+    "feedback-mining"
   ],
   "skills": "./skills/",
   "interface": {
     "displayName": "Local Skills",
-    "shortDescription": "Local dotfiles verification, worktree links, public research, local previews, audit, context-check, handover, Korean prose polish, and claim checks.",
+    "shortDescription": "Local dotfiles verification, worktree links, public research, local previews, audit, context-check, handover, and claim checks.",
     "longDescription": "Repo-local skills for verifying this dotfiles setup, opening git worktrees in browser VS Code, serving generated static artifacts through verified private localhost/LAN/Tailscale preview URLs, auditing local agent usage, checking code-intel readiness, guarding work-scope boundaries, deciding context/cache handoffs, creating verified cross-session handovers, and using cmux or purplemux only as visible display/control backends when requested. Includes verify-output for evidence-first hallucination and claim checks.",
     "developerName": "YONGJAE LEE",
     "category": "Developer Tools",
@@ -84,9 +77,7 @@
       "Use hypothesis-debugging to investigate this flaky failure with candidate causes and falsifiable tests.",
       "Use verify-output to audit the previous answer for unsupported claims and produce a corrected version.",
       "Premortem this plan before I commit: assume it already failed and list why, scored by likelihood and impact.",
-      "Analyze recent agent JSONL sessions with session-feedback-audit and turn repeated corrections into evidence-backed anti-repeat rules.",
-      "Review this Korean technical document with korean-technical-terminology and preserve canonical English terms only when justified.",
-      "Humanize this non-technical Korean blog draft with humanize-korean without changing what it says."
+      "Analyze recent agent JSONL sessions with session-feedback-audit and turn repeated corrections into evidence-backed anti-repeat rules."
     ],
     "brandColor": "#0F766E"
   }

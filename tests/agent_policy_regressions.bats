@@ -137,13 +137,13 @@ PY
   [ "$status" -ne 0 ]
 }
 
-@test "technical Korean routes through Translation MCP and its editing skill" {
+@test "technical Korean routes through techyunmun and its editing skill" {
   shared="$REPO_ROOT/configs/AGENTS.md"
   readme="$REPO_ROOT/README.md"
 
-  grep -Fq 'translation-mcp' "$shared"
+  grep -Fq 'techyunmun' "$shared"
   grep -Fq 'korean-tech-humanizer' "$shared"
-  grep -Fq 'translation-mcp' "$readme"
+  grep -Fq 'techyunmun' "$readme"
   grep -Fq 'korean-tech-humanizer' "$readme"
 }
 

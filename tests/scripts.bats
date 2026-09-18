@@ -1198,32 +1198,32 @@ for required in ['runtime=1', 'ghostty', 'tty=', 'smoke marker', 'coordinator.lo
 PY
 }
 
-@test "Korean terminology review stays separate from session feedback audit" {
+@test "Korean writing skills live outside local-skills; session feedback audit stays" {
   python3 - <<PY
 import json
 from pathlib import Path
 
 root = Path('$REPO_ROOT')
 skills = root / 'plugins/local-skills/skills'
-terminology = (skills / 'korean-technical-terminology/SKILL.md').read_text()
 audit = (skills / 'session-feedback-audit/SKILL.md').read_text()
 claude = json.loads((root / 'plugins/local-skills/.claude-plugin/plugin.json').read_text())
 codex = json.loads((root / 'plugins/local-skills/.codex-plugin/plugin.json').read_text())
 
-for required in ['Canonical English', 'Established Korean', 'Natural rewrite', 'references/decision-guide.md', 'same project and domain']:
-    assert required in terminology, required
-assert 'JSONL' not in terminology
+# Terminology decisions moved into korean-tech-humanizer; general Korean humanizing was the
+# im-not-ai copy. Neither ships from local-skills any more.
+for retired in ['korean-technical-terminology', 'humanize-korean']:
+    assert not (skills / retired).exists(), retired
 assert 'JSONL session logs' in audit
 assert 'Latin script as proof of English' in audit
 assert '--min-files' in audit
 assert 'Canonical English' not in audit
 for manifest in (claude, codex):
-    assert 'korean-technical-terminology' in manifest['keywords']
     assert 'session-feedback-audit' in manifest['keywords']
-    assert 'korean-slop-jsonl-audit' not in manifest['keywords']
-    assert 'ai-slop' not in manifest['keywords']
-assert any('korean-technical-terminology' in prompt for prompt in codex['interface']['defaultPrompt'])
-assert any('session-feedback-audit' in prompt for prompt in codex['interface']['defaultPrompt'])
+    for retired in ['korean-technical-terminology', 'humanize-korean', 'korean-slop-jsonl-audit', 'ai-slop']:
+        assert retired not in manifest['keywords'], retired
+prompts = codex['interface']['defaultPrompt']
+assert not any('korean-technical-terminology' in p or 'humanize-korean' in p for p in prompts)
+assert any('session-feedback-audit' in prompt for prompt in prompts)
 PY
 }
 
@@ -1753,11 +1753,6 @@ assert cfg['enabledMcpjsonServers'] == [
     'codegraph',
     'context7',
     'figma-developer-mcp',
-    # The project server declared by korean-tech-humanizer/.mcp.json. Without
-    # it in this list, an approval prompt appears every time that repository is
-    # opened. It is not a global server registered by mcp.json, so it does not
-    # belong in allowedMcpServers.
-    'translation-mcp',
 ]
 assert cfg['disabledMcpjsonServers'] == []
 assert cfg['allowManagedMcpServersOnly'] is True

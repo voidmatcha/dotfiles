@@ -34,9 +34,9 @@ safety, and routing here; open this dotfiles repo's `README.md` for detailed com
   direct file reads for a few known lines.
 - Route public web research through `agent-reach`; it owns source selection and
   bot-wall escalation. Use `context-check` for session pressure.
-- Translation and same-language rewrites use `translation-mcp`. Korean technical
-  prose also uses `korean-tech-humanizer`; terminology-only decisions use
-  `korean-technical-terminology`.
+- Translation or rewrite that needs a human review link uses `techyunmun`.
+  Korean technical editing and terminology decisions use `korean-tech-humanizer`;
+  plain translation needs no skill.
 
 ## Identity boundaries
 

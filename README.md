@@ -167,7 +167,7 @@ These are installed or enabled in addition to the repo local skills listed below
 | See Claude session state. | [`claude-hud@claude-hud`](configs/claude-settings.json) | Shows a local Claude status HUD. |
 | Review security basics. | [`security-guidance`](configs/claude-settings.json) | Adds official security guidance. |
 | Capture session history for llmwiki. | [`claude-mem`](configs/claude-settings.json) | Supplies the Claude/Codex session rows that llmwiki imports into its event log and vault. |
-| Review Korean technical edits. | [`translation-mcp`](configs/codex/config.toml) + `korean-tech-humanizer` | Uses the MCP policy/review flow with local meaning-preserving editing and fidelity checks. |
+| Review Korean technical edits. | `techyunmun` + `korean-tech-humanizer` | Uses the gist-backed human review loop with local meaning-preserving editing and fidelity checks. |
 
 `scripts/claude.sh` installs and updates `ui-clone-skills@voidmatcha`, but the
 plugin stays disabled globally so its hooks and tool surface do not enter
@@ -191,8 +191,6 @@ Local skills turn recurring session decisions into named, checkable procedures. 
 | Transfer work to another session. | [`handover`](plugins/local-skills/skills/handover/SKILL.md) | Creates durable handoff artifacts and fail-closed ACK or READY checks. |
 | Debug a bug, regression, or flaky failure. | [`hypothesis-debugging`](plugins/local-skills/skills/hypothesis-debugging/SKILL.md) | Separates facts from assumptions and tracks falsifiable hypotheses. |
 | Mine local agent sessions for repeated feedback. | [`session-feedback-audit`](plugins/local-skills/skills/session-feedback-audit/SKILL.md) | Extracts recurring corrections and re-requests from local JSONL with extensible phrase pattern packs, then produces rules only from cross-file evidence. |
-| Review terminology in Korean technical writing. | [`korean-technical-terminology`](plugins/local-skills/skills/korean-technical-terminology/SKILL.md) | Keeps canonical English where precision matters, follows established Korean usage, and rewrites awkward calques without becoming a general grammar checker. |
-| Rewrite general non-technical Korean prose. | [`humanize-korean`](plugins/local-skills/skills/humanize-korean/SKILL.md) | Handles the narrow general-prose path. Translation and technical editing use `translation-mcp` with `korean-tech-humanizer` instead. |
 | Curate the llmwiki vault by hand. | [`llmwiki-curate`](plugins/local-skills/skills/llmwiki-curate/SKILL.md) | Writes the two things the nightly job cannot: `## 실패한 시도` lessons judged one candidate at a time, and Library notes from material dropped in `raw/`. Collection, compile, and snapshot stay automatic and LLM-free. |
 | Track job postings in the llmwiki vault. | [`job-watch`](plugins/local-skills/skills/job-watch/SKILL.md) | Refreshes tracked postings, confirms whether one is still open, registers new ones, and scans target companies. Status refresh is deterministic and script-driven; judgement stays with the reader. |
 | Serve a local report or build preview. | [`local-preview-server`](plugins/local-skills/skills/local-preview-server/SKILL.md) | Starts verified localhost or tailnet preview URLs. Default bind is `127.0.0.1`. |

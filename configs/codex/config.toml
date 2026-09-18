@@ -144,19 +144,6 @@ env_http_headers = { Authorization = "ATLASSIAN_WORK_RW_AUTH" }
 startup_timeout_sec = 15
 tool_timeout_sec = 120
 
-# Local translation Worker from the korean-tech-humanizer repo. This template is
-# copied verbatim to every machine, so it cannot carry a checkout path. It calls
-# a launcher by name instead; the repo's `pnpm setup:local` installs that
-# launcher into ~/.local/bin pointing at its own checkout. On machines without
-# the repo there is no launcher, so this server shows up as failed — the enabled
-# state belongs to this template and cannot be split per machine.
-# The Worker must be running for this to actually connect:
-# pnpm --filter @translation-mcp/server dev
-[mcp_servers.translation-mcp]
-command = "translation-mcp-bridge"
-enabled = true
-startup_timeout_sec = 15
-
 [agents]
 max_threads = 6
 max_depth = 2

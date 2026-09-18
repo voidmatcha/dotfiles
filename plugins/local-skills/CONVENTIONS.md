@@ -66,10 +66,8 @@ not the name. This index is for the judgment-call ones that are easy to forget:
 | CodeGraph or Serena config/index looks stale | `code-intel-doctor` |
 | Decide whether overlapping agent surfaces should be pruned | `agent-usage-audit` |
 | Mine repeated corrections from local session JSONL | `session-feedback-audit` |
-| Review Korean technical terminology without general copy-editing | `korean-technical-terminology` |
-| Humanize general (non-technical) Korean prose / strip AI-tell rhythm | `humanize-korean` |
-| Explicit translation, localization, post-edit, or same-language rewrite | `translation-mcp` |
-| Korean technical editing and fidelity checks inside that flow | `korean-tech-humanizer` (external repo `~/Documents/korean-tech-humanizer`) |
+| Translation, post-edit, or rewrite that needs a human review link | `techyunmun` |
+| Korean technical editing, terminology decisions, and fidelity checks | `korean-tech-humanizer` (repo `~/Documents/techyunmun`) |
 | Verify this dotfiles repo before install | `dotfiles-verify` |
 | Decide continue / compact / clear / hand off | `context-check` |
 | Hand work to a fresh Claude/Codex session | `handover` |
