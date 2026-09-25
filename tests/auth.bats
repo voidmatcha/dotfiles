@@ -203,7 +203,7 @@ teardown() {
   [ "$status" -eq 0 ]
   [[ "$output" == *$'exa\tenv-token\tpersonal-ro\tEXA_API_KEY\tkeychain:io.voidmatcha.dotfiles.EXA_API_KEY'* ]]
   [[ "$output" == *$'sentry\tenv-token\twork-ro\tSENTRY_AUTH_TOKEN\tkeychain:io.voidmatcha.dotfiles.custom.sentry'* ]]
-  [[ "$output" == *$'git-https\tnative\tunscoped\t-\tgit-credential-osxkeychain'* ]]
+  [[ "$output" == *$'git-https\tnative\tunscoped\t-\tgh auth git-credential (github.com, gist); git-credential-osxkeychain (other hosts)'* ]]
   [[ "$output" == *$'linkedin-session\tbrowser-session\tunscoped\t-\t'"$TEST_HOME"'/.linkedin-mcp/profile'* ]]
   [[ "$output" == *"custom-registry"*$TEST_HOME/.config/dotfiles-auth/credentials.tsv* ]]
   [ ! -s "$AUTH_TEST_LOG" ]

@@ -19,16 +19,10 @@ write_fake_managers() {
 #!/bin/sh
 case "$1 $2" in
   "list --formula")
-    case "$3" in
-      anomalyco/tap/opencode|google-authenticator-libpam|qrencode|starship) exit 0 ;;
-      *) exit 1 ;;
-    esac
+    [ "$3" = "-1" ] && printf '%s\n' opencode google-authenticator-libpam qrencode starship
     ;;
   "list --cask")
-    case "$3" in
-      claude-code|docker|font-meslo-lg-nerd-font|warp) exit 0 ;;
-      *) exit 1 ;;
-    esac
+    [ "$3" = "-1" ] && printf '%s\n' claude-code docker font-meslo-lg-nerd-font warp
     ;;
   "uninstall --formula"|"uninstall --cask")
     printf 'brew %s\n' "$*" >> "$CALL_LOG"
@@ -108,7 +102,8 @@ SH
 @test "non-interactive retirement defers Docker when sudo is unavailable" {
   cat > "$TEST_BIN/brew" <<'SH'
 #!/bin/sh
-if [ "$1 $2 $3" = "list --cask docker" ]; then
+if [ "$1 $2 $3" = "list --cask -1" ]; then
+  printf '%s\n' docker
   exit 0
 fi
 if [ "$1 $2" = "uninstall --cask" ]; then
@@ -129,6 +124,32 @@ SH
   [ "$status" -eq 0 ]
   [ ! -s "$CALL_LOG" ]
   [[ "$output" == *"Deferred Homebrew cask requiring interactive sudo: docker"* ]]
+}
+
+@test "retirement never follows a Homebrew rename to a current install" {
+  # `brew list --cask docker` succeeds for docker-desktop through the rename
+  # alias; only the exact installed token may be retired.
+  cat > "$TEST_BIN/brew" <<'SH'
+#!/bin/sh
+case "$1 $2 $3" in
+  "list --cask -1") printf '%s\n' docker-desktop; exit 0 ;;
+  "list --cask docker") exit 0 ;;
+  "list --formula -1") exit 0 ;;
+esac
+if [ "$1" = "uninstall" ]; then
+  printf 'brew %s\n' "$*" >> "$CALL_LOG"
+fi
+exit 1
+SH
+  chmod +x "$TEST_BIN/brew"
+
+  run env HOME="$TEST_HOME" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=false \
+    NON_INTERACTIVE=true CALL_LOG="$CALL_LOG" PATH="$TEST_BIN:/usr/bin:/bin" \
+    bash "$REPO_ROOT/scripts/retire.sh"
+
+  [ "$status" -eq 0 ]
+  [ ! -s "$CALL_LOG" ]
+  [[ "$output" != *"docker"* ]]
 }
 
 @test "retirement removes only explicit packages and preserves user OpenCode data" {
@@ -241,6 +262,7 @@ SH
   ! grep -Eq 'RETIRED_BREW_(FORMULAE|CASKS)=.*postgresql' "$script"
   ! grep -q 'brew uninstall.*postgresql' "$script"
   ! grep -Eq '"bats-core"' "$script"
+  ! grep -Eq '^  "mosh"$' "$script"
   ! grep -Eq '"code-server"' "$script"
 }
 

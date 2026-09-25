@@ -14,7 +14,6 @@ source "$(cd "$(dirname "$0")" && pwd)/lib/common.sh"
 RETIRED_BREW_FORMULAE=(
   "anomalyco/tap/opencode"
   "google-authenticator-libpam"
-  "mosh"
   "qrencode"
   "starship"
   "tmux"
@@ -51,6 +50,8 @@ RETIRED_PIPX_PACKAGES=(
 # Deliberately excluded:
 # - postgresql: data-bearing major-version migration, never an automatic delete
 # - bats-core: removed temporarily and later restored to the Brewfile
+# - mosh: dropped from the Brewfile, but retiring it would remove mosh-server
+#   under anyone reconnecting over mosh while an update runs
 # - OpenCode auth and ~/.opencode-secrets.env: user-owned credentials, not
 #   disposable installation state
 
@@ -61,11 +62,19 @@ record_failure() {
   failure_count=$((failure_count + 1))
 }
 
+# `brew list --cask <old-name>` follows Homebrew renames, so the retired
+# "docker" cask matched the current "docker-desktop" install and retire.sh
+# started uninstalling Docker Desktop. Match only the exact installed token.
+brew_has_exact() {
+  local kind="$1" name="$2"
+  brew list "--$kind" -1 2>/dev/null | grep -Fxq -- "${name##*/}"
+}
+
 retire_brew_formula() {
   local formula="$1"
   if $DRY_RUN; then
     info "[dry-run] brew uninstall --formula --force $formula"
-  elif command -v brew >/dev/null 2>&1 && brew list --formula "$formula" >/dev/null 2>&1; then
+  elif command -v brew >/dev/null 2>&1 && brew_has_exact formula "$formula"; then
     if brew uninstall --formula --force "$formula"; then
       info "Retired Homebrew formula: $formula"
     else
@@ -78,7 +87,7 @@ retire_brew_cask() {
   local cask="$1"
   if $DRY_RUN; then
     info "[dry-run] brew uninstall --cask --force $cask"
-  elif command -v brew >/dev/null 2>&1 && brew list --cask "$cask" >/dev/null 2>&1; then
+  elif command -v brew >/dev/null 2>&1 && brew_has_exact cask "$cask"; then
     # Docker's cask uninstall removes privileged helpers. A background or
     # non-interactive updater cannot satisfy that password prompt and Homebrew
     # may partially mutate the cask before failing, so defer it atomically.
@@ -203,10 +212,8 @@ retire_managed_symlink() {
   local target_suffix="$2"
   local target
 
-  if $DRY_RUN; then
-    retire_path "$path"
-    return 0
-  fi
+  # Dry-run takes the same ownership decision as a real run, so it never
+  # announces a retirement that the real run would refuse.
   [ -L "$path" ] || return 0
   target="$(readlink "$path")"
   case "$target" in

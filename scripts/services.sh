@@ -124,11 +124,25 @@ if [ -x "${ORCA_BIN:-/Applications/Orca.app/Contents/Resources/bin/orca}" ] || $
   # user cannot readlink, so the launcher fails to find Orca.app. ~/.local/bin
   # precedes /usr/local/bin on PATH; a user-owned link there shadows it.
   orca_cli="${ORCA_BIN:-/Applications/Orca.app/Contents/Resources/bin/orca}"
-  if $DRY_RUN; then
-    info "[dry-run] ln -sfn $orca_cli $HOME/.local/bin/orca"
-  elif [ ! -e "$HOME/.local/bin/orca" ] || [ -L "$HOME/.local/bin/orca" ]; then
+  # Only create or refresh a link we own: a missing path, or a symlink already
+  # pointing into an Orca.app. Anything else the user put there is kept.
+  orca_link="$HOME/.local/bin/orca"
+  orca_link_target="$(readlink "$orca_link" 2>/dev/null || true)"
+  if [ -e "$orca_link" ] || [ -L "$orca_link" ]; then
+    case "$orca_link_target" in
+      */Orca.app/Contents/Resources/bin/orca) orca_link_ours=true ;;
+      *) orca_link_ours=false ;;
+    esac
+  else
+    orca_link_ours=true
+  fi
+  if ! $orca_link_ours; then
+    warn "Keeping existing $orca_link (not an Orca.app link); Orca CLI may resolve elsewhere on PATH."
+  elif $DRY_RUN; then
+    info "[dry-run] ln -sfn $orca_cli $orca_link"
+  else
     mkdir -p "$HOME/.local/bin"
-    ln -sfn "$orca_cli" "$HOME/.local/bin/orca"
+    ln -sfn "$orca_cli" "$orca_link"
   fi
 else
   warn "Skipping orca-serve LaunchAgent because Orca.app is not installed (no Homebrew cask; get it from https://github.com/stablyai/orca/releases)."

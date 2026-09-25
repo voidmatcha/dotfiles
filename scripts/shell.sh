@@ -51,7 +51,7 @@ install_plugin "zsh-autosuggestions" "https://github.com/zsh-users/zsh-autosugge
 install_plugin "zsh-syntax-highlighting" "https://github.com/zsh-users/zsh-syntax-highlighting.git"
 install_plugin "zsh-completions" "https://github.com/zsh-users/zsh-completions.git"
 
-# ── ~/.local/bin first in every zsh ──
+# ── ~/.local/bin ahead of /usr/local/bin in every shell ──
 # .zshrc only covers interactive shells; agent tool shells (`zsh -c`, `zsh -lc`)
 # skip it. .zshenv covers every zsh, and .zprofile runs after /etc/zprofile's
 # path_helper, which would otherwise push ~/.local/bin behind /usr/local/bin.
@@ -60,6 +60,36 @@ install_plugin "zsh-completions" "https://github.com/zsh-users/zsh-completions.g
 LOCAL_BIN_BLOCK_BEGIN="# >>> dotfiles local-bin >>>"
 LOCAL_BIN_BLOCK_END="# <<< dotfiles local-bin <<<"
 
+# replace_rc_file <file> <new-content-file> <backup-suffix>
+# Swap a shell startup file for rewritten content. A symlinked rc file belongs
+# to another manager (stow, chezmoi, a second repo); renaming over the link
+# would silently detach it, so it is left alone. The original mode is kept, and
+# a failed backup or rename warns instead of aborting the whole setup.
+replace_rc_file() {
+  local file="$1" new="$2" suffix="$3" mode
+  if [ -L "$file" ]; then
+    rm -f "$new"
+    warn "$file is a symlink ($(readlink "$file")); not rewriting it — add the change at the link target instead"
+    return 1
+  fi
+  if [ -f "$file" ]; then
+    mode="$(stat -f %Lp "$file" 2>/dev/null || echo 644)"
+    if ! cp -p "$file" "$file.$suffix"; then
+      rm -f "$new"
+      warn "could not back up $file; left it untouched"
+      return 1
+    fi
+  else
+    mode=644
+  fi
+  chmod "$mode" "$new"
+  if ! mv "$new" "$file"; then
+    rm -f "$new"
+    warn "could not replace $file; left it untouched"
+    return 1
+  fi
+}
+
 # ensure_local_bin_block <file> [zsh|bash]
 # zsh appends the block (it should run last, after other installers' PATH
 # edits). bash prepends it: SDKMAN requires its init line to stay at the end of
@@ -67,7 +97,7 @@ LOCAL_BIN_BLOCK_END="# <<< dotfiles local-bin <<<"
 ensure_local_bin_block() {
   local file="$1"
   local flavor="${2:-zsh}"
-  local tmp rest block
+  local tmp rest block awk_status
   if $DRY_RUN; then
     info "[dry-run] ensure ~/.local/bin PATH block in $file"
     return 0
@@ -76,11 +106,24 @@ ensure_local_bin_block() {
   rest="$(mktemp)"
   block="$(mktemp)"
   if [ -f "$file" ]; then
+    # An unterminated block (END marker edited away) would make "skip to END"
+    # swallow the rest of the file, so refuse to rewrite rather than guess.
+    awk_status=0
     awk -v begin="$LOCAL_BIN_BLOCK_BEGIN" -v end="$LOCAL_BIN_BLOCK_END" '
       $0 == begin { skip = 1; next }
       $0 == end { skip = 0; next }
       !skip { print }
-    ' "$file" > "$rest"
+      END { if (skip) exit 3 }
+    ' "$file" > "$rest" || awk_status=$?
+    if [ "$awk_status" -ne 0 ]; then
+      rm -f "$tmp" "$rest" "$block"
+      if [ "$awk_status" -eq 3 ]; then
+        warn "$file has '$LOCAL_BIN_BLOCK_BEGIN' without '$LOCAL_BIN_BLOCK_END'; left it untouched — restore the END line, then re-run"
+      else
+        warn "could not read $file (awk exit $awk_status); left it untouched"
+      fi
+      return 0
+    fi
   fi
   {
     printf '%s\n' "$LOCAL_BIN_BLOCK_BEGIN"
@@ -102,9 +145,7 @@ ensure_local_bin_block() {
     rm -f "$tmp"
     return 0
   fi
-  [ ! -f "$file" ] || cp "$file" "$file.pre-dotfiles-local-bin"
-  chmod 644 "$tmp"
-  mv "$tmp" "$file"
+  replace_rc_file "$file" "$tmp" pre-dotfiles-local-bin || return 0
   info "Ensured ~/.local/bin PATH block in $file"
 }
 
@@ -125,13 +166,15 @@ guard_sdkman_bash_init() {
     return 0
   fi
   tmp="$(mktemp)"
-  awk -v old="$SDKMAN_BASH_INIT_LINE" -v new="$SDKMAN_BASH_INIT_GUARDED" '
+  if ! awk -v old="$SDKMAN_BASH_INIT_LINE" -v new="$SDKMAN_BASH_INIT_GUARDED" '
     $0 == old { print "# sdkman-init needs Bash 4+; macOS /bin/bash is 3.2."; print new; next }
     { print }
-  ' "$file" > "$tmp"
-  cp "$file" "$file.pre-dotfiles-sdkman"
-  chmod 644 "$tmp"
-  mv "$tmp" "$file"
+  ' "$file" > "$tmp"; then
+    rm -f "$tmp"
+    warn "could not read $file; left SDKMAN init unguarded"
+    return 0
+  fi
+  replace_rc_file "$file" "$tmp" pre-dotfiles-sdkman || return 0
   info "Guarded SDKMAN init for Bash 4+ in $file"
 }
 

@@ -475,7 +475,7 @@ auth_catalog() {
   printf '%s\t%s\t%s\t%s\t%s\n' \
     "github-cli" "native-oauth" "unscoped" "-" "gh-managed" \
     "codex" "native-oauth" "unscoped" "-" "codex-managed" \
-    "git-https" "native" "unscoped" "-" "git-credential-osxkeychain" \
+    "git-https" "native" "unscoped" "-" "gh auth git-credential (github.com, gist); git-credential-osxkeychain (other hosts)" \
     "git-ssh" "native" "unscoped" "-" "$HOME/.ssh + macOS Keychain" \
     "linkedin-session" "browser-session" "unscoped" "-" "$HOME/.linkedin-mcp/profile" \
     "twitter-session" "browser-session" "unscoped" "-" "signed-in local browser" \
