@@ -41,6 +41,7 @@ install_agent() {
   sed -e "s|__WRAPPER_PATH__|$wrapper_dst|g" \
       -e "s|__HOME__|$HOME|g" \
       -e "s|__ORCA_SERVE_PORT__|$ORCA_SERVE_PORT|g" \
+      -e "s|__ORCA_BIN__|$(printf '%s' "$ORCA_BIN" | sed 's/[&|\\]/\\&/g')|g" \
       "$plist_src" > "$plist_dst"
   if ! plutil -lint "$plist_dst" >/dev/null; then
     warn "Rendered LaunchAgent plist is invalid: $plist_dst"
@@ -116,21 +117,23 @@ else
 fi
 
 # ── orca: headless runtime server (the app is installed manually: no Homebrew cask) ──
-if [ -x "${ORCA_BIN:-/Applications/Orca.app/Contents/Resources/bin/orca}" ] || $DRY_RUN; then
+# The LaunchAgent gets this same path, so an Orca.app outside /Applications works.
+ORCA_BIN="${ORCA_BIN:-/Applications/Orca.app/Contents/Resources/bin/orca}"
+if [ -x "$ORCA_BIN" ] || $DRY_RUN; then
   install_agent "com.user.orca-serve" \
                 "$DOTFILES_DIR/configs/com.user.orca-serve.plist" \
                 "$DOTFILES_DIR/scripts/orca-serve-launch.sh"
   # Orca's own /usr/local/bin/orca can be a root-owned mode-700 symlink that the
   # user cannot readlink, so the launcher fails to find Orca.app. ~/.local/bin
   # precedes /usr/local/bin on PATH; a user-owned link there shadows it.
-  orca_cli="${ORCA_BIN:-/Applications/Orca.app/Contents/Resources/bin/orca}"
+  orca_cli="$ORCA_BIN"
   # Only create or refresh a link we own: a missing path, or a symlink already
   # pointing into an Orca.app. Anything else the user put there is kept.
   orca_link="$HOME/.local/bin/orca"
   orca_link_target="$(readlink "$orca_link" 2>/dev/null || true)"
   if [ -e "$orca_link" ] || [ -L "$orca_link" ]; then
     case "$orca_link_target" in
-      */Orca.app/Contents/Resources/bin/orca) orca_link_ours=true ;;
+      "$ORCA_BIN"|*/Orca.app/Contents/Resources/bin/orca) orca_link_ours=true ;;
       *) orca_link_ours=false ;;
     esac
   else

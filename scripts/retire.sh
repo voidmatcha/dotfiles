@@ -17,6 +17,7 @@ RETIRED_BREW_FORMULAE=(
   "qrencode"
   "starship"
   "tmux"
+  "mosh"
 )
 
 RETIRED_BREW_CASKS=(
@@ -54,8 +55,6 @@ RETIRED_PIPX_PACKAGES=(
 # Deliberately excluded:
 # - postgresql: data-bearing major-version migration, never an automatic delete
 # - bats-core: removed temporarily and later restored to the Brewfile
-# - mosh: dropped from the Brewfile, but retiring it would remove mosh-server
-#   under anyone reconnecting over mosh while an update runs
 # - OpenCode auth and ~/.opencode-secrets.env: user-owned credentials, not
 #   disposable installation state
 
@@ -70,8 +69,10 @@ record_failure() {
 # "docker" cask matched the current "docker-desktop" install and retire.sh
 # started uninstalling Docker Desktop. Match only the exact installed token.
 brew_has_exact() {
+  # --full-name keeps the tap prefix: `anomalyco/tap/opencode` must not match a
+  # Homebrew core `opencode`, which `brew uninstall` would then refuse.
   local kind="$1" name="$2"
-  brew list "--$kind" -1 2>/dev/null | grep -Fxq -- "${name##*/}"
+  brew list "--$kind" --full-name -1 2>/dev/null | grep -Fxq -- "$name"
 }
 
 retire_brew_formula() {
@@ -240,6 +241,32 @@ retire_launch_agent() {
 
 info "Reconciling explicitly retired dotfiles-managed tools..."
 
+# ── Touch ID for sudo (first: later retirements need sudo) ──
+# Terminals detached from the GUI session (Orca's terminal daemon, tmux) show
+# the Touch ID sheet as a system modal that is easy to miss, so sudo seemed to
+# hang without asking for a password. Doing this before any other sudo use
+# means at most one such prompt; every later sudo asks in the terminal. Only
+# the exact line macos.sh used to append is removed, with a backup kept.
+TOUCHID_CONF="/etc/pam.d/sudo_local"
+TOUCHID_LINE='auth       sufficient     pam_tid.so'
+if $DRY_RUN; then
+  info "[dry-run] remove the pam_tid.so line from $TOUCHID_CONF if present"
+elif [ -f "$TOUCHID_CONF" ] && grep -qxF "$TOUCHID_LINE" "$TOUCHID_CONF" 2>/dev/null; then
+  if sudo_ok "disable Touch ID for sudo"; then
+    backup_dst="$(next_backup_path "$TOUCHID_CONF")"
+    info "Backing up $TOUCHID_CONF -> $backup_dst and removing pam_tid.so (will require sudo)"
+    touchid_tmp="$(mktemp)"
+    grep -vxF "$TOUCHID_LINE" "$TOUCHID_CONF" > "$touchid_tmp" || true
+    if sudo cp -p "$TOUCHID_CONF" "$backup_dst" && sudo cp "$touchid_tmp" "$TOUCHID_CONF" \
+        && sudo chmod 644 "$TOUCHID_CONF"; then
+      info "Touch ID for sudo disabled; sudo asks for the password again"
+    else
+      record_failure "Could not disable Touch ID for sudo in $TOUCHID_CONF"
+    fi
+    rm -f "$touchid_tmp"
+  fi
+fi
+
 for item in "${RETIRED_BREW_FORMULAE[@]}"; do
   retire_brew_formula "$item"
 done
@@ -303,10 +330,12 @@ retire_managed_symlink "$HOME/.config/opencode/AGENTS.md" "/configs/AGENTS.md"
 retire_managed_symlink "$HOME/.config/opencode/plugins" "/configs/opencode/plugins"
 retire_managed_symlink "$HOME/.config/ghostty/config" "/configs/ghostty/config"
 retire_managed_symlink "$HOME/.tmux.conf" "/configs/.tmux.conf"
-# Hermes Agent (installed by the retired scripts/hermes.sh): its launcher link
-# first, then the ~/.hermes checkout + venv, both moved recoverably.
+# Hermes Agent (installed by the retired scripts/hermes.sh): the launcher link,
+# the checkout + venv, and its bin dir. Config, auth, and memories in ~/.hermes
+# stay, like the OpenCode credentials above.
 retire_managed_symlink "$HOME/.local/bin/hermes" "/.hermes/hermes-agent/venv/bin/hermes"
-retire_path "$HOME/.hermes"
+retire_path "$HOME/.hermes/hermes-agent"
+retire_path "$HOME/.hermes/bin"
 # serena's home: downloaded language servers (GBs), logs, global memories.
 retire_path "$HOME/.serena"
 # codegraph's home: telemetry queue and update-check state only.

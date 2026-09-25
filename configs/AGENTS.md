@@ -36,7 +36,7 @@ safety, and routing here; open this dotfiles repo's `README.md` for detailed com
 - Route public web research through `agent-reach`; it owns source selection and
   bot-wall escalation. Use `context-check` for session pressure.
 - Checking or reviewing an English-to-Korean translation or a Korean rewrite uses
-  `gyojeong` (deterministic meaning check, local review link, verified revision);
+  `gyojeong` when installed (it comes from its own repo, not this setup);
   plain translation needs no skill.
 - Give local-server links (dev server, preview, report) as the tailnet URL (`*.ts.net`), not `localhost`, when Tailscale is up.
 

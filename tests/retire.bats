@@ -19,10 +19,10 @@ write_fake_managers() {
 #!/bin/sh
 case "$1 $2" in
   "list --formula")
-    [ "$3" = "-1" ] && printf '%s\n' opencode google-authenticator-libpam qrencode starship
+    [ "$3 $4" = "--full-name -1" ] && printf '%s\n' anomalyco/tap/opencode google-authenticator-libpam qrencode starship
     ;;
   "list --cask")
-    [ "$3" = "-1" ] && printf '%s\n' claude-code docker font-meslo-lg-nerd-font warp
+    [ "$3 $4" = "--full-name -1" ] && printf '%s\n' claude-code docker font-meslo-lg-nerd-font warp
     ;;
   "uninstall --formula"|"uninstall --cask")
     printf 'brew %s\n' "$*" >> "$CALL_LOG"
@@ -102,7 +102,7 @@ SH
 @test "non-interactive retirement defers Docker when sudo is unavailable" {
   cat > "$TEST_BIN/brew" <<'SH'
 #!/bin/sh
-if [ "$1 $2 $3" = "list --cask -1" ]; then
+if [ "$1 $2 $3 $4" = "list --cask --full-name -1" ]; then
   printf '%s\n' docker
   exit 0
 fi
@@ -131,11 +131,11 @@ SH
   # alias; only the exact installed token may be retired.
   cat > "$TEST_BIN/brew" <<'SH'
 #!/bin/sh
-case "$1 $2 $3" in
-  "list --cask -1") printf '%s\n' warp-terminal; exit 0 ;;
-  "list --cask warp") exit 0 ;;
-  "list --formula -1") exit 0 ;;
+case "$1 $2 $3 $4" in
+  "list --cask --full-name -1") printf '%s\n' warp-terminal; exit 0 ;;
+  "list --formula --full-name -1") exit 0 ;;
 esac
+[ "$1 $2 $3" = "list --cask warp" ] && exit 0
 if [ "$1" = "uninstall" ]; then
   printf 'brew %s\n' "$*" >> "$CALL_LOG"
 fi
@@ -155,7 +155,7 @@ SH
 @test "non-interactive retirement defers Docker Desktop when sudo is unavailable" {
   cat > "$TEST_BIN/brew" <<'SH'
 #!/bin/sh
-if [ "$1 $2 $3" = "list --cask -1" ]; then
+if [ "$1 $2 $3 $4" = "list --cask --full-name -1" ]; then
   printf '%s\n' docker-desktop
   exit 0
 fi
@@ -278,6 +278,56 @@ SH
   grep -q '^launchctl bootout gui/.*/com.user.duckdns$' "$CALL_LOG"
 }
 
+@test "retirement keeps a Homebrew core formula that shares a retired tap formula's name" {
+  cat > "$TEST_BIN/brew" <<'SH'
+#!/bin/sh
+case "$1 $2 $3 $4" in
+  "list --formula --full-name -1") printf '%s\n' opencode; exit 0 ;;
+  "list --cask --full-name -1") exit 0 ;;
+esac
+[ "$1" = "uninstall" ] && printf 'brew %s\n' "$*" >> "$CALL_LOG"
+exit 1
+SH
+  chmod +x "$TEST_BIN/brew"
+
+  run env HOME="$TEST_HOME" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=false \
+    NON_INTERACTIVE=true CALL_LOG="$CALL_LOG" PATH="$TEST_BIN:/usr/bin:/bin" \
+    bash "$REPO_ROOT/scripts/retire.sh"
+
+  [ "$status" -eq 0 ]
+  [ ! -s "$CALL_LOG" ]
+}
+
+@test "retirement moves the serena, codegraph, and hermes runtimes but keeps hermes config" {
+  write_fake_managers
+  mkdir -p "$TEST_HOME/.serena/language_servers" "$TEST_HOME/.codegraph" \
+    "$TEST_HOME/.hermes/hermes-agent/venv/bin" "$TEST_HOME/.hermes/bin" \
+    "$TEST_HOME/.local/bin" "$TEST_HOME/Library/LaunchAgents"
+  printf 'x\n' > "$TEST_HOME/.serena/serena_config.yml"
+  printf 'x\n' > "$TEST_HOME/.codegraph/telemetry.json"
+  printf 'model: x\n' > "$TEST_HOME/.hermes/config.yaml"
+  ln -s "$TEST_HOME/.hermes/hermes-agent/venv/bin/hermes" "$TEST_HOME/.local/bin/hermes"
+  for label in com.yongjae.llmwiki com.yongjae.llmwiki-web com.yongjae.dotfiles-doctor; do
+    printf '%s\n' plist > "$TEST_HOME/Library/LaunchAgents/$label.plist"
+  done
+
+  run env HOME="$TEST_HOME" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=false \
+    CALL_LOG="$CALL_LOG" PATH="$TEST_BIN:/usr/bin:/bin" \
+    bash "$REPO_ROOT/scripts/retire.sh"
+
+  [ "$status" -eq 0 ]
+  trash="$TEST_HOME/.Trash/dotfiles-retired-tools"
+  [ ! -e "$TEST_HOME/.serena" ] && [ -f "$trash/.serena/serena_config.yml" ]
+  [ ! -e "$TEST_HOME/.codegraph" ] && [ -f "$trash/.codegraph/telemetry.json" ]
+  [ ! -e "$TEST_HOME/.hermes/hermes-agent" ] && [ ! -e "$TEST_HOME/.hermes/bin" ]
+  [ -f "$TEST_HOME/.hermes/config.yaml" ]
+  [ ! -L "$TEST_HOME/.local/bin/hermes" ]
+  for label in com.yongjae.llmwiki com.yongjae.llmwiki-web com.yongjae.dotfiles-doctor; do
+    [ ! -e "$TEST_HOME/Library/LaunchAgents/$label.plist" ]
+    grep -q "^launchctl bootout gui/.*/$label\$" "$CALL_LOG"
+  done
+}
+
 @test "retirement ledger excludes current and data-bearing packages" {
   script="$REPO_ROOT/scripts/retire.sh"
   grep -q 'anomalyco/tap/opencode' "$script"
@@ -286,7 +336,6 @@ SH
   ! grep -Eq 'RETIRED_BREW_(FORMULAE|CASKS)=.*postgresql' "$script"
   ! grep -q 'brew uninstall.*postgresql' "$script"
   ! grep -Eq '"bats-core"' "$script"
-  ! grep -Eq '^  "mosh"$' "$script"
   ! grep -Eq '"code-server"' "$script"
 }
 

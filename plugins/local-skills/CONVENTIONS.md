@@ -65,7 +65,7 @@ not the name. This index is for the judgment-call ones that are easy to forget:
 | Imported or adapted an external agent asset | `source-provenance` |
 | Decide whether overlapping agent surfaces should be pruned | `agent-usage-audit` |
 | Mine repeated corrections from local session JSONL | `session-feedback-audit` |
-| Check or review an English-to-Korean translation or a Korean rewrite | `gyojeong` (repo `~/Documents/gyojeong`) |
+| Check or review an English-to-Korean translation or a Korean rewrite | `gyojeong` (installed from its own repo, when present) |
 | Verify this dotfiles repo before install | `dotfiles-verify` |
 | Decide continue / compact / clear / hand off | `context-check` |
 | Hand work to a fresh Claude/Codex session | `orca-cli` (Orca handoff) |

@@ -78,7 +78,7 @@ Health/status snapshot:
 | macOS defaults | Dock, Finder, keyboard, screenshots, firewall. | [`scripts/macos.sh`](scripts/macos.sh) |
 | CLI packages | [Homebrew] tools, [Bats], [gitleaks], [uv], [gettext], [git-filter-repo], [Docker CLI] on [colima] (compose, buildx, and the credential helper from Homebrew; no Docker Desktop). | [`Brewfile`](Brewfile), [`scripts/brew.sh`](scripts/brew.sh) |
 | Language runtimes | [nvm], [Node.js] LTS, [Corepack], [pyenv], latest [Python] 3, [SDKMAN!], [OpenJDK] LTS, [Maven]. | [`scripts/dev.sh`](scripts/dev.sh) |
-| Shell and Git | [Zsh] plugins, [direnv], `~/.local/bin` first on PATH in every zsh and login bash (marked blocks in `~/.zshenv`, `~/.zprofile`, `~/.bash_profile`), personal/work Git identities, SSH signing via [OpenSSH]. | [`scripts/shell.sh`](scripts/shell.sh), [`scripts/git.sh`](scripts/git.sh) |
+| Shell and Git | [Zsh] plugins, [direnv], `~/.local/bin` first on PATH in every zsh and login bash (marked blocks in `~/.zshenv`, `~/.zprofile`, and `~/.bash_profile`, or `~/.profile` when there is no `~/.bash_profile`), personal/work Git identities, SSH signing via [OpenSSH]. | [`scripts/shell.sh`](scripts/shell.sh), [`scripts/git.sh`](scripts/git.sh) |
 | Agent CLIs | [Claude Code], [Codex]. | [`scripts/claude.sh`](scripts/claude.sh), [`scripts/codex.sh`](scripts/codex.sh), [`scripts/dev.sh`](scripts/dev.sh) |
 | Private remote access | [Tailscale], [Tailscale SSH], [OpenSSH], [code-server], [Orca] (`orca serve`). [Tailscale Serve] is on by default (tailnet only; opt out with `ENABLE_TAILSCALE_SERVE=0`). | [`scripts/tailscale.sh`](scripts/tailscale.sh), [`scripts/services.sh`](scripts/services.sh) |
 
@@ -159,7 +159,7 @@ These are installed or enabled in addition to the repo local skills listed below
 | Implement from Figma. | [`figma-implement-design`](scripts/skills.sh) | Codex skill installed from a pinned upstream ref. |
 | See Claude session state. | [`claude-hud@claude-hud`](configs/claude-settings.json) | Shows a local Claude status HUD. |
 | Review security basics. | [`security-guidance`](configs/claude-settings.json) | Adds official security guidance. |
-| Check and review Korean translations and rewrites. | `gyojeong` | Runs a deterministic meaning check, a local sentence-level review link, and verified revisions. |
+| Check and review Korean translations and rewrites. | `gyojeong` | Runs a deterministic meaning check, a local sentence-level review link, and verified revisions. Installed from its own repo, not by this setup; routing applies only where it is present. |
 
 `scripts/claude.sh` installs and updates `ui-clone-skills@voidmatcha`, and the
 plugin is enabled globally through `enabledPlugins` in `configs/claude-settings.json`.

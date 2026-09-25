@@ -85,12 +85,27 @@ try:
 except ValueError:
     print(f"brew: {path} is not valid JSON; leaving it untouched", file=sys.stderr)
     raise SystemExit(0)
+import shutil
+
+changes = []
 dirs = config.get("cliPluginsExtraDirs") or []
 if plugin_dir not in dirs:
     config["cliPluginsExtraDirs"] = [*dirs, plugin_dir]
+    changes.append(f"added {plugin_dir} to cliPluginsExtraDirs")
+# Docker Desktop's defaults outlive its uninstall: credsStore "desktop" points
+# at a helper that no longer exists (docker pull/login then fail), and the
+# desktop-linux context points at its socket. Repoint only those two values.
+if (config.get("credsStore") == "desktop" and not shutil.which("docker-credential-desktop")
+        and shutil.which("docker-credential-osxkeychain")):
+    config["credsStore"] = "osxkeychain"
+    changes.append("credsStore desktop -> osxkeychain")
+if config.get("currentContext") == "desktop-linux" and not Path("/Applications/Docker.app").exists():
+    del config["currentContext"]
+    changes.append("dropped the removed desktop-linux context")
+if changes:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(config, indent=2) + "\n")
-    print(f"added {plugin_dir} to {path} cliPluginsExtraDirs")
+    print(f"{path}: " + "; ".join(changes))
 PY
 fi
 

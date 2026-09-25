@@ -12,6 +12,8 @@
   <dict>
     <key>ORCA_SERVE_PORT</key>
     <string>__ORCA_SERVE_PORT__</string>
+    <key>ORCA_BIN</key>
+    <string>__ORCA_BIN__</string>
   </dict>
   <key>RunAtLoad</key>
   <true/>

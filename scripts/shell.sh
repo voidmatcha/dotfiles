@@ -74,7 +74,8 @@ replace_rc_file() {
   fi
   if [ -f "$file" ]; then
     mode="$(stat -f %Lp "$file" 2>/dev/null || echo 644)"
-    if ! cp -p "$file" "$file.$suffix"; then
+    # Keep the first backup: it is the file as it was before dotfiles touched it.
+    if [ ! -e "$file.$suffix" ] && ! cp -p "$file" "$file.$suffix"; then
       rm -f "$new"
       warn "could not back up $file; left it untouched"
       return 1

@@ -159,28 +159,7 @@ if ! $DRY_RUN; then
   killall SystemUIServer 2>/dev/null || true
 fi
 
-# ── Touch ID for sudo: retired ──
-# Terminals detached from the GUI session (Orca's terminal daemon, tmux) cannot
-# show the Touch ID sheet, so pam_tid made sudo hang there without ever asking
-# for a password. Remove the exact line this script used to append; other
-# sudo_local content stays, and a backup is kept.
-TOUCHID_CONF="/etc/pam.d/sudo_local"
-TOUCHID_LINE='auth       sufficient     pam_tid.so'
-if $DRY_RUN; then
-  info "[dry-run] Would remove the dotfiles pam_tid.so line from $TOUCHID_CONF"
-elif [ -f "$TOUCHID_CONF" ] && grep -qxF "$TOUCHID_LINE" "$TOUCHID_CONF" 2>/dev/null; then
-  if sudo_ok "disable Touch ID for sudo"; then
-    backup_dst="$(next_backup_path "$TOUCHID_CONF")"
-    info "Backing up $TOUCHID_CONF -> $backup_dst and removing pam_tid.so (will require sudo)"
-    sudo cp -p "$TOUCHID_CONF" "$backup_dst"
-    touchid_tmp="$(mktemp)"
-    grep -vxF "$TOUCHID_LINE" "$TOUCHID_CONF" > "$touchid_tmp" || true
-    sudo cp "$touchid_tmp" "$TOUCHID_CONF"
-    sudo chmod 644 "$TOUCHID_CONF"
-    rm -f "$touchid_tmp"
-    info "Touch ID for sudo disabled; sudo asks for the password again"
-  fi
-fi
+# Touch ID for sudo is retired in scripts/retire.sh, which runs first.
 
 # ── Application Firewall + stealth mode ──
 # Defense-in-depth alongside Tailscale: even if a dev server binds to

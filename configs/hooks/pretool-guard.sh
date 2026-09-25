@@ -89,6 +89,16 @@ if tool_name == 'Bash':
                     quote = None
                 else:
                     buffer.append(char)
+            elif quote == "$'":
+                # ANSI-C quoting: keep the escaped character itself, which is
+                # enough to recover option words such as $'--force'.
+                if char == "'":
+                    quote = None
+                elif char == '\\' and index + 1 < length:
+                    index += 1
+                    buffer.append(text[index])
+                else:
+                    buffer.append(char)
             elif quote == '"':
                 if char == '"':
                     quote = None
@@ -103,6 +113,10 @@ if tool_name == 'Bash':
                     buffer, in_word = [], False
             elif char == '#' and not in_word:
                 break
+            elif char == '$' and index + 1 < length and text[index + 1] in '"\'':
+                index += 1
+                quote = "$'" if text[index] == "'" else '"'
+                in_word = True
             elif char in '"\'':
                 quote, in_word = char, True
             elif char == '\\':
@@ -146,7 +160,9 @@ if tool_name == 'Bash':
                 continue
             if command not in shells:
                 continue
-            for option_index in range(index + 1, len(tokens) - 1):
+            # Bounded like the other per-position checks: an unbounded scan made
+            # thousands of repeated shell words quadratic.
+            for option_index in range(index + 1, min(len(tokens) - 1, index + 1 + WINDOW)):
                 option = tokens[option_index]
                 if (option == '-c' or
                         (option.startswith('-') and
@@ -168,18 +184,29 @@ if tool_name == 'Bash':
             targets.append(token)
         return targets
 
+    DOTENV_TEMPLATES = ('.example', '.sample', '.template', '.dist')
+
     def is_dotenv_token(token):
-        token = token.rstrip('*?')  # `.env*` still names the file
-        return token == '.env' or token.startswith('.env.') or '/.env' in token or token.endswith('.secrets.env')
+        # `<.env` feeds the file to the command; `.env*` still names it.
+        # A redirect written without a space (`.env>out`) sticks to the name.
+        token = re.split(r'[<>]', token.lstrip('<'), maxsplit=1)[0].rstrip('*?')
+        # `HEAD:.env` (git show) names the file after the revision.
+        name = token.rsplit('/', 1)[-1].rsplit(':', 1)[-1]
+        if name.startswith('.env') and name.endswith(DOTENV_TEMPLATES):
+            return False  # committed templates, not secrets
+        return (name == '.env' or name.startswith(('.env.', '.env-', '.env_'))
+                or name.endswith('.secrets.env'))
 
     read_commands = {
         'awk', 'base64', 'bat', 'cat', 'cp', 'cut', 'diff', 'grep', 'head',
         'jq', 'less', 'more', 'nl', 'node', 'od', 'perl', 'python', 'python3',
-        'rg', 'rsync', 'ruby', 'scp', 'sed', 'sort', 'strings', 'tac', 'tail',
-        'xxd',
+        'rg', 'rsync', 'ruby', 'scp', 'sed', 'sort', 'source', 'strings',
+        'tac', 'tail', 'xxd',
     }
 
     WINDOW = 256
+    SEARCH_COMMANDS = {'grep', 'rg'}
+    COPY_COMMANDS = {'cp', 'rsync', 'scp'}
 
     DATA_HEADS = {'ack', 'ag', 'egrep', 'fgrep', 'grep', 'rg'}
 
@@ -213,11 +240,48 @@ if tool_name == 'Bash':
     # segments are bounded by the command's own length, and a long heredoc body
     # splits into many harmless segments, so counting those denied ordinary
     # multi-line scripts. The large segment cap is a fail-closed backstop.
-    # `${NAME}` is plain parameter expansion, not a `{ }` group; fold it to
-    # `$NAME` first so the brace split cannot tear `rm -rf ${HOME}/` apart.
-    # Operator forms such as ${HOME:?} or ${HOME:-/} fold the same way.
-    command = re.sub(r'\$\{([A-Za-z_][A-Za-z0-9_]*)(?:[:#%/^,][^}]*)?\}', r'$\1', command)
-    pending_segments = command_segments(command)
+    # The shell joins backslash-newline before it splits lines, so do the same;
+    # otherwise a continuation line separates `--force` from its `git push`.
+    command = re.sub(r'\\\r?\n', '', command)
+
+    # `${NAME}` is parameter expansion, not a `{ }` group: fold it before the
+    # brace split tears `rm -rf ${HOME}/` apart. For ${NAME:-word} (and := :+)
+    # the word may be what runs, so one variant folds to the word instead.
+    def fold_expansions(text, use_word):
+        def repl(match):
+            if use_word and match.group(2) is not None:
+                return match.group(2)
+            return '$' + match.group(1)
+        return re.sub(
+            r'\$\{([A-Za-z_][A-Za-z0-9_]*)(?::?[-=+]([^{}]*)|[:#%/^,][^}]*)?\}',
+            repl, text)
+
+    # `$(...)` / backtick spans split the surrounding command at `(`/`)`, which
+    # can leave `--force` in a segment without its `git push`. A variant with
+    # each span replaced by one placeholder word keeps the command whole; the
+    # span itself is still inspected through the unflattened text.
+    def flatten_substitutions(text):
+        for _ in range(8):
+            flattened = re.sub(r'\$\([^()]*\)|`[^`]*`', ' SUBSTITUTION ', text)
+            if flattened == text:
+                break
+            text = flattened
+        return text
+
+    # Brace expansion (`--for{c,}e`) produces words the raw text never shows;
+    # the first alternative is enough to recover such an option.
+    def first_brace_alternative(text):
+        return re.sub(r'\{([^{},\s]*),[^{}\s]*\}', r'\1', text)
+
+    base_command = fold_expansions(command, use_word=False)
+    variants = []
+    for variant in (base_command, fold_expansions(command, use_word=True),
+                    flatten_substitutions(base_command),
+                    first_brace_alternative(base_command)):
+        if variant not in variants:
+            variants.append(variant)
+    command = base_command
+    pending_segments = [segment for variant in variants for segment in command_segments(variant)]
     inspected_segments = 0
     embedded_expansions = 0
     rescanned_strings = set()
@@ -262,15 +326,47 @@ if tool_name == 'Bash':
         for position in range(len(tokens) - 1, -1, -1):
             dotenv_after[position] = dotenv_after[position + 1] or is_dotenv_token(tokens[position])
 
-        for token_index, head in enumerate(tokens):
-            if head in read_commands and dotenv_after[token_index + 1]:
+        for token_index, raw_head in enumerate(tokens):
+            # `/bin/rm` and `/usr/bin/git` are the same commands.
+            head = raw_head.rsplit('/', 1)[-1]
+
+            if raw_head == '<' and token_index + 1 < len(tokens) and is_dotenv_token(tokens[token_index + 1]):
                 deny('Blocked risky Bash command: dotenv read')
+
+            # `.` is `source` only in command position; elsewhere it is a path.
+            is_dot_source = raw_head == '.' and (
+                token_index == 0 or tokens[token_index - 1] in ('command', 'builtin'))
+            if (head in read_commands or is_dot_source) and dotenv_after[token_index + 1]:
+                operands, after_redirect = [], False
+                for token in tokens[token_index + 1:token_index + 1 + WINDOW]:
+                    # `> .env` and `>> .env` write the file; they do not read it.
+                    if token in ('>', '>>', '>|'):
+                        after_redirect = True
+                        continue
+                    if after_redirect or token.startswith('>'):
+                        after_redirect = False
+                        continue
+                    if not token.startswith('-') or token.startswith('<'):
+                        operands.append(token)
+                if head in SEARCH_COMMANDS:
+                    operands = operands[1:]  # the first operand is the pattern
+                elif head in COPY_COMMANDS:
+                    operands = operands[:-1]  # the last operand is the destination
+                if any(is_dotenv_token(token) for token in operands):
+                    deny('Blocked risky Bash command: dotenv read')
 
             if head == 'git':
                 subcommand, position = git_subcommand(tokens, token_index)
+                rest = tokens[position + 1:position + 1 + WINDOW]
+                # Options may sit before `reset` (`git -C dir reset`) or before
+                # `--hard` (`git reset -q --hard`).
+                if subcommand == 'reset' and '--hard' in rest:
+                    deny('Blocked risky Bash command: git reset --hard')
+                if subcommand in ('show', 'cat-file') and any(
+                        ':' in token and is_dotenv_token(token) for token in rest):
+                    deny('Blocked risky Bash command: dotenv read')
                 if subcommand != 'push':
                     continue
-                rest = tokens[position + 1:position + 1 + WINDOW]
 
                 # `-f` also arrives bundled, as in `git push -uf origin`.
                 def is_short_force(token):
@@ -308,10 +404,15 @@ if tool_name == 'Bash':
                 force = 'f' in short_flags or '--force' in options
                 if recursive and force:
                     # Word splitting already removed quotes: "$HOME" arrives as $HOME.
-                    home_roots = {'', '~', '$HOME'}
+                    home = os.path.expanduser('~').rstrip('/')
+                    home_roots = {'', '~', '$HOME', home, os.path.dirname(home), '/Users', '/home'}
                     def is_root_target(target):
-                        base = target[:-1] if target.endswith('/*') else target
-                        return base.rstrip('/') in home_roots or target.startswith('/*')
+                        # `~/*` and `~/.*` both empty the directory itself.
+                        base = re.sub(r'/\.?\*$', '', target)
+                        base = base.rstrip('/')
+                        while base.endswith('/.'):  # `~/.` is still the home directory
+                            base = base[:-2].rstrip('/')
+                        return base in home_roots or target.startswith('/*')
                     if any(is_root_target(target) for target in rm_targets(candidate)):
                         deny('Blocked risky Bash command: root rm -rf')
 
@@ -319,20 +420,35 @@ if tool_name == 'Bash':
         ('git reset --hard', re.compile(r'\bgit\s+reset\s+--hard\b')),
         # `| env bash`, `| sudo bash`, `| env FOO=1 sh`, and other shells run the
         # download just the same as `| bash`.
+        # Path and assignment parts never cross `|`, so each pipe is tried in
+        # bounded time; `\S*` there backtracked super-linearly on many pipes.
         ('shell pipe from network', re.compile(
             r'\b(?:curl|wget)\b[^\n]*?\|\s*\(?\s*'
-            r'(?:(?:\S*/)?(?:sudo|env|command|exec|nohup)(?:\s+-{1,2}[^\s|]+(?:\s+[^-\s|][^\s|]*)?)*\s+)*'
-            r'(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*'
-            r'(?:\S*/)?(?:sh|bash|zsh|dash|ksh)\b')),
+            r'(?:(?:[^\s|/]*/)*(?:sudo|env|command|exec|nohup)(?:\s+-{1,2}[^\s|]+(?:\s+[^-\s|][^\s|]*)?)*\s+)*'
+            r'(?:[A-Za-z_][A-Za-z0-9_]*=[^\s|]*\s+)*'
+            r'(?:[^\s|/]*/)*(?:sh|bash|zsh|dash|ksh)\b')),
         # A download handed to a shell through substitution instead of a pipe.
         ('shell substitution from network', re.compile(
             r'(?:\b(?:sh|bash|zsh|dash|ksh|eval|source)\b|(?:^|[\s;&|])\.)'
             r'(?:\s+-\S+)*\s+["\']?(?:<\(|\$\(|`)\s*(?:curl|wget)\b')),
     ]
 
-    for reason, pattern in deny_patterns:
-        if pattern.search(command):
-            deny(f'Blocked risky Bash command: {reason}')
+    # Quoted arguments of search commands and git message subcommands are data
+    # here too, so `git commit -m "never git reset --hard"` is not a reset.
+    DATA_SEGMENT = re.compile(
+        r'(?:^|(?<=[;&|\n(]))\s*(?:\S*/)?'
+        r'(?:grep|egrep|fgrep|rg|ag|ack|git\s+(?:commit|grep|log|merge|notes|revert|shortlog|show|stash|tag))\b'
+        r'(?:"(?:[^"\\]|\\.)*"|\'[^\']*\'|[^\n;&|"\'])*')
+
+    def blank_data_quotes(text):
+        return DATA_SEGMENT.sub(
+            lambda match: re.sub(r'"(?:[^"\\]|\\.)*"|\'[^\']*\'', '""', match.group(0)), text)
+
+    for text in variants:
+        text = blank_data_quotes(text)
+        for reason, pattern in deny_patterns:
+            if pattern.search(text):
+                deny(f'Blocked risky Bash command: {reason}')
 PY
 }
 
