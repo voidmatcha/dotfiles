@@ -8,15 +8,17 @@ safety, and routing here; open this dotfiles repo's `README.md` for detailed com
 - Ask only when ambiguity changes the result or the next action is destructive,
   irreversible, credential-gated, or external-production.
 - Preserve unrelated work; do not clean up outside the request or recommend tools not installed by this setup.
+- Preserve the exact scope of user restrictions when writing project instructions or
+  delegating; never present an agent assumption as a user requirement. A fresh or
+  unbiased run does not authorize disabling tools, verification, or evidence sources,
+  and experimental restrictions do not carry into another task unrequested.
 - Public research uses `agent-reach`. Keep sensitive/internal URLs in
   identity-specific `agent-browser` profiles, never hosted readers, daily Chrome, or an
   always-open debug port; use social sites at human pace.
-- Keep <10 enabled MCP servers and <80 active tools per project; disable unused
-  servers per project instead of uninstalling global profiles.
+- Keep <10 enabled MCP servers and <80 active tools per project; disable unused servers per project, not globally.
 - Do not create stray top-level Markdown files. Private `*.local.md` overrides
   require a tracked contract and cannot weaken safety or verification rules.
-- Verify material external facts at the research source. Treat subagent output
-  as a draft until its cited evidence has been checked.
+- Verify material external facts at the research source; treat subagent output as a draft until its cited evidence is checked.
 
 ## Model and effort routing
 
@@ -25,8 +27,7 @@ safety, and routing here; open this dotfiles repo's `README.md` for detailed com
 - Default to medium for normal implementation. Use low for bounded lookup or
   mechanical work, high for ambiguity, risk, or review, and xhigh only when a
   long-running complex task cannot be handled reliably at high.
-- Raise model capability only after adequate context and a complete attempt are
-  still insufficient. Harness-specific heavy modes stay opt-in.
+- Raise model capability only after adequate context and a complete attempt fall short. Heavy modes stay opt-in.
 
 ## Tool and content routing
 
@@ -34,20 +35,19 @@ safety, and routing here; open this dotfiles repo's `README.md` for detailed com
   direct file reads for a few known lines.
 - Route public web research through `agent-reach`; it owns source selection and
   bot-wall escalation. Use `context-check` for session pressure.
-- Translation or rewrite that needs a human review link uses `techyunmun`.
-  Korean technical editing and terminology decisions use `korean-tech-humanizer`;
+- Checking or reviewing an English-to-Korean translation or a Korean rewrite uses
+  `gyojeong` (deterministic meaning check, local review link, verified revision);
   plain translation needs no skill.
+- Give local-server links (dev server, preview, report) as the tailnet URL (`*.ts.net`), not `localhost`, when Tailscale is up.
 
 ## Identity boundaries
 
-- Locate credential ownership with `dotfiles-auth catalog`; never search secret
-  files or print values.
+- Locate credential ownership with `dotfiles-auth catalog`; never search secret files or print values.
 - Route Figma, Zeplin, and Atlassian by cwd/account; never fall back from missing work credentials to personal ones.
-- Use the matching Atlassian read-only profile unless the user explicitly
-  requests a mutation.
+- Use the matching Atlassian read-only profile unless the user explicitly requests a mutation;
+  keep profiles disabled globally and enable exactly one per project.
 - Resolve the target `cloudId`, Jira project, or Confluence space before writes.
   On auth failure, fail closed instead of trying another token or identity.
-- Keep Atlassian profiles disabled globally and enable exactly one per project.
 
 ## llmwiki
 

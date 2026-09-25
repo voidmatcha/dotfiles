@@ -4,7 +4,7 @@ setup() {
   REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
 }
 
-@test "Claude and Codex default to medium effort without changing their models" {
+@test "Claude keeps its default model at medium effort and Codex defaults to Sol medium" {
   python3 - "$REPO_ROOT" <<'PY'
 import json
 import sys
@@ -19,6 +19,14 @@ assert "model" not in claude
 assert claude["effortLevel"] == "medium"
 assert codex["model"] == "gpt-5.6-sol"
 assert codex["model_reasoning_effort"] == "medium"
+assert codex["features"]["multi_agent_v2"] == {
+    "enabled": True,
+    "max_concurrent_threads_per_session": 6,
+}
+assert codex["agents"]["default_subagent_model"] == "gpt-5.6-sol"
+assert codex["agents"]["default_subagent_reasoning_effort"] == "medium"
+assert "max_depth" not in codex["agents"]
+assert "max_threads" not in codex["agents"]
 PY
 }
 
@@ -64,10 +72,9 @@ plugins = json.loads(
 
 assert plugins == {
     "claude-hud@claude-hud": True,
-    "claude-mem@thedotmack": True,
     "local-skills@dotfiles-local": True,
     "security-guidance@claude-plugins-official": True,
-    "ui-clone-skills@voidmatcha": False,
+    "ui-clone-skills@voidmatcha": True,
 }
 
 settings = json.loads(
@@ -137,14 +144,14 @@ PY
   [ "$status" -ne 0 ]
 }
 
-@test "technical Korean routes through techyunmun and its editing skill" {
+@test "Korean translation review routes through gyojeong" {
   shared="$REPO_ROOT/configs/AGENTS.md"
   readme="$REPO_ROOT/README.md"
 
-  grep -Fq 'techyunmun' "$shared"
-  grep -Fq 'korean-tech-humanizer' "$shared"
-  grep -Fq 'techyunmun' "$readme"
-  grep -Fq 'korean-tech-humanizer' "$readme"
+  grep -Fq 'gyojeong' "$shared"
+  grep -Fq 'gyojeong' "$readme"
+  ! grep -Fq 'techyunmun' "$shared"
+  ! grep -Fq 'korean-tech-humanizer' "$shared"
 }
 
 @test "local plugin refreshes its marketplace after an automatic version bump" {

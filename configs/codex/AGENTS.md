@@ -29,6 +29,9 @@ broaden the resulting contract.
   slices when that materially improves quality, speed, or safety.
 - Use the runtime agent catalog instead of repeating role descriptions here.
   Child model and effort belong to agent metadata and normally inherit defaults.
+- Keep GPT-5.6 Sol as the normal default; use Terra or Luna only for bounded
+  lookup, routing, or mechanical delegation. Raise to GPT-6 Astra only after a
+  complete Sol attempt is insufficient or for intrinsically high-risk work.
 - The leader owns the brief, integration, and final verification. Children stay
   within assigned ownership and report conflicts or scope expansion.
 - Ultra is opt-in for large tasks with independent parallel lanes, bounded
