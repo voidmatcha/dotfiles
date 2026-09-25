@@ -102,6 +102,18 @@ class ResolveTest(unittest.TestCase):
         self.assertIn(">수집 2026-08-15</a>", out)
         self.assertNotIn("[[", out)
 
+    def test_aliased_wikilink_in_table_keeps_escaped_pipe(self) -> None:
+        out = WV.markdown(
+            "| 자료 | 링크 |\n"
+            "|---|---|\n"
+            "| 공고 | [[library/jobs/A - B/2026-08-15\\|원문]] |\n"
+        )
+        self.assertEqual(out.count("<td>"), 2)
+        self.assertIn(
+            'href="/page/library/jobs/A%20-%20B/2026-08-15">원문</a>', out
+        )
+        self.assertNotIn("[[", out)
+
     def test_backslash_escapes_are_unwrapped(self) -> None:
         """Bodies coming from defuddle arrive with markdown special
         characters escaped."""

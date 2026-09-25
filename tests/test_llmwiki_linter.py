@@ -51,6 +51,26 @@ class LinterTest(unittest.TestCase):
             errors, _ = LT.run(Path(d) / "h", vault, CFG.Config())
             self.assertTrue(any("status" in e for e in errors))
 
+    @unittest.skipUnless(
+        importlib.util.find_spec("yaml"),
+        "the strict frontmatter check is skipped by design without PyYAML",
+    )
+    def test_invalid_frontmatter_outside_core_dirs_is_an_error(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            vault = self._vault(d)
+            (vault / "jobs").mkdir()
+            (vault / "jobs" / "bad.md").write_text(
+                "---\ntype: job\ntitle: Role: Team\nstatus: watching\n---\n",
+                encoding="utf-8",
+            )
+            errors, _ = LT.run(Path(d) / "h", vault, CFG.Config())
+            self.assertTrue(
+                any(
+                    "jobs/bad.md" in error and "엄격 파서" in error
+                    for error in errors
+                )
+            )
+
     def test_damaged_marker_is_an_error(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             vault = self._vault(d)

@@ -30,7 +30,6 @@ import json
 import os
 import re
 import socket
-import sqlite3
 import subprocess
 import sys
 import time
@@ -42,9 +41,7 @@ from pathlib import Path
 CACHE_ROOT = Path.home() / ".claude/plugins/cache"
 KNOWN_MARKETPLACES = Path.home() / ".claude/plugins/known_marketplaces.json"
 INSTALLED_PLUGINS = Path.home() / ".claude/plugins/installed_plugins.json"
-CLAUDE_MEM_DB = Path.home() / ".claude-mem/claude-mem.db"
 LLMWIKI_PORT = 8391
-CODEX_HOOKS = Path.home() / ".codex/hooks.json"
 
 SKIP_DIRS = {"__pycache__", ".pytest_cache", ".git", "node_modules"}
 SKIP_NAMES = {".DS_Store"}
@@ -110,44 +107,6 @@ def _load_json(path: Path) -> dict | None:
 
 
 # --- Checks -------------------------------------------------------------
-
-
-def check_session_capture(_root: Path) -> list[tuple[str, str, str]]:
-    """Are both harnesses' sessions actually recorded? This is the outcome."""
-    if not CLAUDE_MEM_DB.is_file():
-        return [("session-capture", "skip", "claude-mem db 없음")]
-    try:
-        con = sqlite3.connect(f"file:{CLAUDE_MEM_DB}?mode=ro", uri=True)
-        con.execute("PRAGMA busy_timeout = 3000")
-        cutoff = (datetime.now(timezone.utc)
-                  - timedelta(days=CAPTURE_WINDOW_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        rows = dict(con.execute(
-            "SELECT platform_source, COUNT(*) FROM sdk_sessions "
-            "WHERE started_at >= ? GROUP BY 1", (cutoff,)))
-        con.close()
-    except sqlite3.Error as exc:
-        return [("session-capture", "error", str(exc))]
-    out = []
-    for harness in ("claude", "codex"):
-        count = rows.get(harness, 0)
-        state = "ok" if count else "missing"
-        out.append(("session-capture", state,
-                    f"{harness}: {count} sessions in {CAPTURE_WINDOW_DAYS}d"))
-    return out
-
-
-def check_codex_hooks(_root: Path) -> list[tuple[str, str, str]]:
-    """Is claude-mem registered in the Codex hooks? Without it Codex records nothing."""
-    data = _load_json(CODEX_HOOKS)
-    if data is None:
-        return [("codex-hooks", "skip", "hooks.json 없음 또는 파싱 불가")]
-    present = sorted(
-        event for event, blocks in data.get("hooks", {}).items()
-        if any("claude-mem" in hook.get("command", "")
-               for block in blocks for hook in block.get("hooks", []))
-    )
-    state = "ok" if present else "missing"
-    return [("codex-hooks", state, f"claude-mem on: {','.join(present) or 'nothing'}")]
 
 
 def check_marketplace_age(_root: Path) -> list[tuple[str, str, str]]:
@@ -220,6 +179,10 @@ LLMWIKI_ERRLOG = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/sta
     / "llmwiki" / "hook-errors.log"
 LLMWIKI_PLIST = Path.home() / "Library/LaunchAgents/com.yongjae.llmwiki.plist"
 CLAUDE_MEM_DB = Path.home() / ".claude-mem/claude-mem.db"
+NATIVE_CAPTURE_ROOTS = {
+    "claude-native": Path.home() / ".claude" / "projects",
+    "codex-native": Path.home() / ".codex" / "sessions",
+}
 
 
 def _llmwiki_host() -> str:
@@ -304,55 +267,6 @@ def check_llmwiki_capture(_root: Path) -> list[tuple[str, str, str]]:
             out.append(("llmwiki-capture", "stale",
                         f"훅 실패 {len(recent)}건 (최근 {CAPTURE_WINDOW_DAYS}일) "
                         f"— 마지막: {recent[-1][:110]}"))
-
-    # Is the watermark keeping up with claude-mem? A gap means ingest stopped.
-    # Only this machine's key is read. max() would let a synced value from
-    # another machine, or an old key left behind by a hostname change, hide our
-    # stall - someone else's newest value reports "ingest current" while we
-    # ingested nothing at all.
-    key = f"claude-mem:{_llmwiki_host()}"
-    try:
-        marks = json.loads((state / "state.json").read_text())["watermark"]
-        watermark = int(marks.get(key, 0))
-    except Exception as exc:
-        out.append(("llmwiki-capture", "error", f"state.json 읽기 실패: {exc}"))
-        watermark = None
-
-    db = CLAUDE_MEM_DB
-    if watermark is not None and db.is_file():
-        try:
-            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-            newest = con.execute("SELECT COALESCE(MAX(id), 0) FROM session_summaries").fetchone()[0]
-            con.close()
-        except sqlite3.Error as exc:
-            out.append(("llmwiki-capture", "unknown", f"claude-mem 조회 실패: {exc}"))
-        else:
-            behind = newest - watermark
-            if behind < 0:
-                # The watermark is ahead of the db. A claude-mem reinstall or a
-                # db restore restarts ids at 1, and ingest's
-                # WHERE s.id > watermark then matches nothing ever after.
-                # Left negative it cannot cross the threshold, so it reads as
-                # 'ingest current', and session-capture is green because the new
-                # db records fine.
-                out.append(("llmwiki-capture", "stale",
-                            f"워터마크({watermark})가 db 최신 id({newest})보다 앞선다 — "
-                            f"db 가 교체됐다. 적재가 영구히 멈춘 상태이므로 "
-                            f"state.json 의 워터마크를 리셋해야 한다"))
-                behind = None
-            # A fixed threshold alone hides a stall on a new machine. Under 200
-            # rows in the db, ingesting nothing still fails to cross it and
-            # reads as healthy, and it stays quiet until the db grows. Take
-            # whichever of the absolute value and the ratio is stricter.
-            limit = min(200, max(10, newest // 4))
-            if behind is None:
-                pass
-            elif behind > limit:
-                out.append(("llmwiki-capture", "stale",
-                            f"적재가 {behind}세션 밀렸다 (워터마크 {watermark} / 최신 {newest})"))
-            else:
-                out.append(("llmwiki-capture", "ok",
-                            f"적재 최신 (뒤처짐 {behind}세션)"))
 
     # Does the vault the config points at match the vault actually in use? Back
     # when this was switched by env var only, the CLI wrote to one side while
@@ -464,6 +378,65 @@ def check_llmwiki_capture(_root: Path) -> list[tuple[str, str, str]]:
         state_ = "ok" if age < 3 else "stale"
         out.append(("llmwiki-capture", state_,
                     f"마지막 스냅샷 {age:.1f}일 전 ({snaps[-1].name})"))
+    return out
+
+
+def check_native_capture(_root: Path) -> list[tuple[str, str, str]]:
+    """Is the native (claude-native/codex-native) capture path keeping up?
+
+    Same 'outcome, not registration' approach as check_llmwiki_capture: no
+    hook sits in the session's critical path for this source at all (the
+    nightly ingest scans ~/.claude/projects and ~/.codex/sessions directly),
+    so the only thing worth asking is whether recently-finished session files
+    have actually been picked up.
+    """
+    state_path = LLMWIKI_STATE / "state.json"
+    if not state_path.is_file():
+        return [("native-capture", "skip", "llmwiki state.json 없음")]
+    try:
+        state = json.loads(state_path.read_text())
+    except Exception as exc:
+        return [("native-capture", "error", f"state.json 읽기 실패: {exc}")]
+
+    host = _llmwiki_host()
+    now = time.time()
+    # Duplicated rather than imported, same reasoning as _llmwiki_host's
+    # docstring: doctor does not import llmwiki's own modules. Must track
+    # native_ingest.QUIET_SECONDS by hand if that ever changes.
+    quiet_seconds = 600
+
+    out: list[tuple[str, str, str]] = []
+    for source, root in NATIVE_CAPTURE_ROOTS.items():
+        if not root.is_dir():
+            out.append(("native-capture", "skip", f"{source}: {root} 없음"))
+            continue
+        processed = state.get(f"native_files:{source}:{host}", {}) or {}
+        # Mirrors native_ingest.is_subagent_transcript: Claude subagent runs are
+        # part of their parent session and are never ingested on their own.
+        files = [f for f in root.rglob("*.jsonl")
+                 if "subagents" not in f.relative_to(root).parts[:-1]]
+        stable = []
+        behind = []
+        for f in files:
+            try:
+                mtime = f.stat().st_mtime
+            except OSError:
+                continue
+            if (now - mtime) < quiet_seconds:
+                continue  # still being written, not due for capture yet
+            stable.append(f)
+            if processed.get(str(f)) != mtime:
+                behind.append(f)
+        # Ratio+floor threshold, same shape as check_llmwiki_capture's: a
+        # handful of freshly-finished sessions between doctor runs is normal,
+        # a large or fixed fraction stuck unprocessed means ingest stopped.
+        limit = min(50, max(5, len(stable) // 10))
+        if len(behind) > limit:
+            out.append(("native-capture", "stale",
+                        f"{source}: 안정된 세션파일 {len(stable)}개 중 {len(behind)}개 미적재"))
+        else:
+            out.append(("native-capture", "ok",
+                        f"{source}: 적재 최신 (미적재 {len(behind)}/{len(stable)})"))
     return out
 
 
@@ -832,14 +805,13 @@ def check_skill_pins(root: Path) -> list[tuple[str, str, str]]:
 
 
 CHECKS = {
-    "session-capture": check_session_capture,
-    "codex-hooks": check_codex_hooks,
     "local-plugin-cache": check_local_plugin_cache,
     "upstream-skill": check_upstream_skills,
     "plugin-drift": check_plugin_versions,
     "marketplace-age": check_marketplace_age,
     "launchd": check_launchd_jobs,
     "llmwiki-capture": check_llmwiki_capture,
+    "native-capture": check_native_capture,
     "orphaned-cache": check_orphaned_cache,
     "duplicate-checkout": check_duplicate_checkouts,
     "skill-pin": check_skill_pins,

@@ -194,7 +194,7 @@ def run(home: Path, vault: Path, cfg) -> dict:
             "type": "project",
             "slug": slug,
             "status": meta.get("status", "active"),
-            **{k: v for k, v in meta.items() if k not in ("type", "slug", "status")},
+            **{k: v for k, v in meta.items() if k not in ("type", "slug", "status", "archived_reason")},
             "sessions": sessions,
             "harnesses": sorted({r.get("harness", "?") for r in project_rows}),
             "first_seen": stamps[0][:10],
@@ -203,6 +203,9 @@ def run(home: Path, vault: Path, cfg) -> dict:
             "updated": meta.get("updated", ""),
         }
 
+        # Archived only because its events were gone: events are back, so it is live again.
+        if meta.get("archived_reason") == "no-events" and merged_meta["status"] == "archived":
+            merged_meta["status"] = "active"
         if merged_meta["status"] == "active" and _days_since(stamps[-1]) > cfg.archive_days:
             merged_meta["status"] = "archived"
             archived.append(slug)
@@ -226,6 +229,25 @@ def run(home: Path, vault: Path, cfg) -> dict:
             index_entries.append(
                 (stamps[-1], f"- projects/{slug}.md — project — {sessions}세션")
             )
+
+    # A page whose project no longer has any events (its rows were pruned, or
+    # the project id was renamed) would otherwise stay active forever and trip
+    # the orphan warning. The page is kept for its human-owned sections.
+    emptied: list[str] = []
+    projects_dir = vault / "projects"
+    # No rows at all means a wrong or fresh home, not that every project ended.
+    for page in sorted(projects_dir.glob("*.md")) if projects_dir.exists() and rows else []:
+        meta, body = vaultio.read_page(page)
+        slug = str(meta.get("slug", page.stem))
+        if meta.get("type") != "project" or slug in per_project or meta.get("status") != "active":
+            continue
+        if "<!-- GEN:timeline -->" in body:
+            body = markers.replace(body, "timeline", "_없음_")
+        changed |= write_if_changed(
+            page, {**meta, "status": "archived", "archived_reason": "no-events"}, body,
+            _now().strftime("%Y-%m-%dT%H:%M:%SZ"),
+        )
+        emptied.append(slug)
 
     # Task progress log. Only bound sessions go in.
     by_task: dict[str, list[dict]] = {}
@@ -277,6 +299,8 @@ def run(home: Path, vault: Path, cfg) -> dict:
         vaultio.append_log(vault, "promote", f"{slug} 활성 승격")
     for slug in archived:
         vaultio.append_log(vault, "archive", f"{slug} 강등 ({cfg.archive_days}일 무활동)")
+    for slug in emptied:
+        vaultio.append_log(vault, "archive", f"{slug} 강등 (남은 이벤트 없음)")
     # Spec 5.5: record only state changes. Appending on every run makes log.md
     # grow without bound and breaks compile's idempotence too.
     if changed:
@@ -314,7 +338,7 @@ def run(home: Path, vault: Path, cfg) -> dict:
         "projects": len([e for e in index_entries if "— project —" in e[1]]),
         "tasks": task_count,
         "promoted": promoted,
-        "archived": archived,
+        "archived": archived + emptied,
         "index_truncated": truncated,
         "vault_warning": vault_warning,
         "dashboard_warning": dashboard_warning,

@@ -130,6 +130,40 @@ class CompilerTest(unittest.TestCase):
             self.assertEqual(meta["status"], "archived")
             self.assertNotIn("projects/ghost.md", (vault / "index.md").read_text(encoding="utf-8"))
 
+    def test_project_with_no_events_left_is_archived_and_comes_back(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            home, vault = Path(d) / "h", Path(d) / "v"
+            seed(home, "ghost", 5)
+            seed(home, "alive", 5, prefix="a")
+            CP.run(home, vault, CFG.Config())
+            kept = [l for l in (home / "events.ndjson").read_text(encoding="utf-8").splitlines()
+                    if '"ghost"' not in l]
+            (home / "events.ndjson").write_text("\n".join(kept) + "\n", encoding="utf-8")
+            result = CP.run(home, vault, CFG.Config())
+            meta, body = VIO.read_page(vault / "projects" / "ghost.md")
+            self.assertEqual(meta["status"], "archived")
+            self.assertEqual(result["archived"], ["ghost"])
+            self.assertIn("_없음_", body)
+            self.assertNotIn("projects/ghost.md", (vault / "index.md").read_text(encoding="utf-8"))
+            self.assertEqual(CP.run(home, vault, CFG.Config())["archived"], [])
+
+            seed(home, "ghost", 5, prefix="g")
+            CP.run(home, vault, CFG.Config())
+            meta, _ = VIO.read_page(vault / "projects" / "ghost.md")
+            self.assertEqual(meta["status"], "active")
+            self.assertNotIn("archived_reason", meta)
+            self.assertIn("projects/ghost.md", (vault / "index.md").read_text(encoding="utf-8"))
+
+    def test_empty_event_log_archives_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            home, vault = Path(d) / "h", Path(d) / "v"
+            seed(home, "ghost", 5)
+            CP.run(home, vault, CFG.Config())
+            (home / "events.ndjson").write_text("", encoding="utf-8")
+            self.assertEqual(CP.run(home, vault, CFG.Config())["archived"], [])
+            meta, _ = VIO.read_page(vault / "projects" / "ghost.md")
+            self.assertEqual(meta["status"], "active")
+
     def test_bindings_view_last_write_wins(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)

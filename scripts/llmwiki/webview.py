@@ -141,6 +141,28 @@ def _inline(text: str, link: bool = True) -> str:
     return out
 
 
+def _table_cells(line: str) -> list[str]:
+    """Split a table row without treating a backslash-escaped pipe as a cell edge."""
+    content = line[1:] if line.startswith("|") else line
+    if content.endswith("|"):
+        backslashes = len(content[:-1]) - len(content[:-1].rstrip("\\"))
+        if backslashes % 2 == 0:
+            content = content[:-1]
+
+    cells: list[str] = []
+    cell: list[str] = []
+    backslashes = 0
+    for char in content:
+        if char == "|" and backslashes % 2 == 0:
+            cells.append("".join(cell).strip())
+            cell = []
+        else:
+            cell.append(char)
+        backslashes = backslashes + 1 if char == "\\" else 0
+    cells.append("".join(cell).strip())
+    return cells
+
+
 def markdown(text: str) -> str:
     """Handle only the subset the vault produces. Not a general markdown parser."""
     out: list[str] = []
@@ -184,7 +206,7 @@ def markdown(text: str) -> str:
             out.append(f"<h{level}>{_inline(heading.group(2))}</h{level}>")
             continue
         if line.startswith("|"):
-            cells = [c.strip() for c in line.strip("|").split("|")]
+            cells = _table_cells(line)
             if all(set(c) <= set("-: ") for c in cells):
                 continue
             if not in_table:
@@ -460,21 +482,28 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def _refresher(home: Path, seconds: int) -> None:
-    """Incrementally import from claude-mem on a schedule.
+    """Incrementally import new session events on a schedule.
 
-    ingest only appends to events.ndjson and never touches the vault. That makes
+    Ingest only appends to events.ndjson and never touches the vault. That makes
     it safe even with Obsidian open, and fine to run often. The only thing that
     writes the vault is compile, and that runs only at night.
+
+    claude-mem is retired (2026-09-11); the db-backed `ingest` module stays only
+    as a guarded no-op for machines that still have historical data to drain.
+    Live capture is native_ingest, parsing Claude/Codex's own session JSONL.
     """
     ingest = _load("ingest")
+    native_ingest = _load("native_ingest")
     db = Path.home() / ".claude-mem" / "claude-mem.db"
     while True:
         time.sleep(seconds)
-        try:
-            if db.exists():
-                ingest.run(home, db)
-        except Exception as exc:  # a refresh failure must not kill the server
-            print(f"refresh 실패: {exc}", file=sys.stderr, flush=True)
+        # Separate tries: a legacy claude-mem failure must not stop live capture.
+        for step in (lambda: native_ingest.run(home),
+                     lambda: db.exists() and ingest.run(home, db)):
+            try:
+                step()
+            except Exception as exc:  # a refresh failure must not kill the server
+                print(f"refresh 실패: {exc}", file=sys.stderr, flush=True)
 
 
 def serve(home: Path, vault: Path, cfg, bind: str = "127.0.0.1", port: int = 8391,

@@ -4,7 +4,6 @@ import importlib.util
 import json
 import time
 import os
-import sqlite3
 import sys
 import tempfile
 import unittest
@@ -67,76 +66,6 @@ class TreeDigestTest(unittest.TestCase):
 
     def test_missing_directory_is_empty_not_an_error(self) -> None:
         self.assertEqual(DOC.tree_digest(Path("/nonexistent/nope")), ("", 0))
-
-
-class SessionCaptureTest(unittest.TestCase):
-    def _db(self, path: Path, rows: list[tuple[str, str]]) -> None:
-        con = sqlite3.connect(path)
-        con.execute("CREATE TABLE sdk_sessions (platform_source TEXT, started_at TEXT)")
-        con.executemany("INSERT INTO sdk_sessions VALUES (?,?)", rows)
-        con.commit()
-        con.close()
-
-    def test_missing_harness_is_flagged(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            db = Path(d) / "cm.db"
-            from datetime import datetime, timezone
-            now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            self._db(db, [("claude", now)])
-            with mock.patch.object(DOC, "CLAUDE_MEM_DB", db):
-                out = dict((c, s) for c, s, _ in DOC.check_session_capture(Path(d)))
-            self.assertEqual(out["session-capture"], "missing")
-
-    def test_both_harnesses_present_is_ok(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            db = Path(d) / "cm.db"
-            from datetime import datetime, timezone
-            now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            self._db(db, [("claude", now), ("codex", now)])
-            with mock.patch.object(DOC, "CLAUDE_MEM_DB", db):
-                states = {s for _, s, _ in DOC.check_session_capture(Path(d))}
-            self.assertEqual(states, {"ok"})
-
-    def test_old_sessions_do_not_count(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            db = Path(d) / "cm.db"
-            self._db(db, [("claude", "2020-01-01T00:00:00Z"), ("codex", "2020-01-01T00:00:00Z")])
-            with mock.patch.object(DOC, "CLAUDE_MEM_DB", db):
-                states = {s for _, s, _ in DOC.check_session_capture(Path(d))}
-            self.assertEqual(states, {"missing"})
-
-    def test_absent_database_skips(self) -> None:
-        with mock.patch.object(DOC, "CLAUDE_MEM_DB", Path("/nonexistent/cm.db")):
-            self.assertEqual(DOC.check_session_capture(Path("/tmp"))[0][1], "skip")
-
-
-class CodexHooksTest(unittest.TestCase):
-    def _hooks(self, path: Path, command: str) -> None:
-        path.write_text(json.dumps(
-            {"hooks": {"Stop": [{"hooks": [{"command": command}]}]}}), encoding="utf-8")
-
-    def test_registered_is_ok(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            p = Path(d) / "hooks.json"
-            self._hooks(p, "node /path/claude-mem/hook.js")
-            with mock.patch.object(DOC, "CODEX_HOOKS", p):
-                check, state, detail = DOC.check_codex_hooks(Path(d))[0]
-            self.assertEqual(state, "ok")
-            self.assertIn("Stop", detail)
-
-    def test_absent_registration_is_missing(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            p = Path(d) / "hooks.json"
-            self._hooks(p, "node /path/other/hook.js")
-            with mock.patch.object(DOC, "CODEX_HOOKS", p):
-                self.assertEqual(DOC.check_codex_hooks(Path(d))[0][1], "missing")
-
-    def test_malformed_json_skips_rather_than_crashing(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            p = Path(d) / "hooks.json"
-            p.write_text("{ not json", encoding="utf-8")
-            with mock.patch.object(DOC, "CODEX_HOOKS", p):
-                self.assertEqual(DOC.check_codex_hooks(Path(d))[0][1], "skip")
 
 
 class LocalPluginCacheTest(unittest.TestCase):
@@ -314,8 +243,8 @@ class ExitCodeTest(unittest.TestCase):
         missing = Path("/nonexistent")
         for name, fn in DOC.CHECKS.items():
             with self.subTest(check=name), \
-                 mock.patch.object(DOC, "CLAUDE_MEM_DB", missing), \
-                 mock.patch.object(DOC, "CODEX_HOOKS", missing), \
+                 mock.patch.object(DOC, "NATIVE_CAPTURE_ROOTS",
+                                    {"claude-native": missing, "codex-native": missing}), \
                  mock.patch.object(DOC, "KNOWN_MARKETPLACES", missing), \
                  mock.patch.object(DOC, "INSTALLED_PLUGINS", missing), \
                  mock.patch.object(DOC, "CACHE_ROOT", missing):
@@ -436,16 +365,6 @@ class LlmwikiCaptureTest(unittest.TestCase):
             os.utime(snap, (when, when))
         return state
 
-    def _db(self, d: str, newest: int):
-        db = Path(d) / "claude-mem.db"
-        con = sqlite3.connect(db)
-        con.execute("CREATE TABLE session_summaries (id INTEGER PRIMARY KEY)")
-        if newest:
-            con.execute("INSERT INTO session_summaries (id) VALUES (?)", (newest,))
-        con.commit()
-        con.close()
-        return db
-
     def _vault(self, d: str, *, stamped=True, tasks=("T-0001",), moved=False):
         vault = Path(d) / "vault"
         (vault / "tasks").mkdir(parents=True)
@@ -456,7 +375,7 @@ class LlmwikiCaptureTest(unittest.TestCase):
             (vault / ".llmwiki-vault").write_text(where + "\n", encoding="utf-8")
         return vault
 
-    def _run(self, d, *, watermark=100, newest=100, snapshot_age_days=0.0,
+    def _run(self, d, *, watermark=100, snapshot_age_days=0.0,
              errors: str | None = None, plist: bool = True,
              vault: Path | None = None, bindings: str | None = None,
              last_vault: str | None = None, previous_vault: str | None = None):
@@ -474,7 +393,6 @@ class LlmwikiCaptureTest(unittest.TestCase):
             (state / "bindings.ndjson").write_text(bindings, encoding="utf-8")
         if vault is not None:
             (state / "config.toml").write_text(f'vault = "{vault}"\n', encoding="utf-8")
-        db = self._db(d, newest)
         plist_path = Path(d) / "com.yongjae.llmwiki.plist"
         if plist:
             plist_path.write_text("x", encoding="utf-8")
@@ -484,8 +402,7 @@ class LlmwikiCaptureTest(unittest.TestCase):
 
         with mock.patch.object(DOC, "LLMWIKI_STATE", state), \
              mock.patch.object(DOC, "LLMWIKI_ERRLOG", errlog), \
-             mock.patch.object(DOC, "LLMWIKI_PLIST", plist_path), \
-             mock.patch.object(DOC, "CLAUDE_MEM_DB", db):
+             mock.patch.object(DOC, "LLMWIKI_PLIST", plist_path):
             return DOC.check_llmwiki_capture(Path(d))
 
     def test_hook_failures_are_reported(self) -> None:
@@ -493,22 +410,6 @@ class LlmwikiCaptureTest(unittest.TestCase):
             now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             rows = self._run(d, errors=f"{now}\tSessionStart\tboom\n")
             self.assertTrue(any(s == "stale" and "훅 실패" in det for _, s, det in rows))
-
-    def test_foreign_host_watermark_cannot_mask_a_dead_local_ingest(self) -> None:
-        """The watermark is per host. With max(), another host's value hides
-        our own stall.
-
-        Syncing the state directory between machines, or a hostname change,
-        leaves two keys. max() then picks the other host's newer value and
-        answers 'ingest is current' while this machine has ingested nothing,
-        passing silently - exactly the false-healthy state chased all session.
-        """
-        with tempfile.TemporaryDirectory() as d:
-            rows = self._run(d, watermark={f"claude-mem:{DOC._llmwiki_host()}": 0,
-                                           "claude-mem:other-machine": 9000},
-                             newest=9000)
-            self.assertTrue(any(s == "stale" and "밀렸다" in det for _, s, det in rows),
-                            [det for _, _, det in rows])
 
     def test_old_hook_failures_age_out(self) -> None:
         """A single transient failure must not stay stale forever.
@@ -557,44 +458,6 @@ class LlmwikiCaptureTest(unittest.TestCase):
             vault = self._vault(d)
             rows = self._run(d, vault=vault, last_vault=str(vault.resolve()))
             self.assertFalse(any("마지막으로 컴파일한" in det for _, _, det in rows))
-
-    def test_ingest_falling_behind_is_stale(self) -> None:
-        """When the watermark falls behind, recording has stopped even though
-        the hooks are registered."""
-        with tempfile.TemporaryDirectory() as d:
-            rows = self._run(d, watermark=100, newest=5000)
-            self.assertTrue(any(s == "stale" and "밀렸다" in det for _, s, det in rows))
-
-    def test_dead_ingest_on_a_small_database_is_still_caught(self) -> None:
-        """The fixed threshold of 200 hides a stall on a new machine.
-
-        Under 200 rows in the db, behind never exceeds the threshold even with
-        nothing ingested, so it reports 'ingest is current'. It stays quiet
-        until the db grows.
-        """
-        with tempfile.TemporaryDirectory() as d:
-            rows = self._run(d, watermark=0, newest=150)
-            self.assertTrue(any(s == "stale" for _, s, det in rows),
-                            [det for _, _, det in rows])
-
-    def test_small_lag_on_a_small_database_is_ok(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            rows = self._run(d, watermark=148, newest=150)
-            self.assertFalse(any(s == "stale" and "밀렸다" in det for _, s, det in rows))
-
-    def test_watermark_ahead_of_the_database_is_broken_not_ok(self) -> None:
-        """A watermark ahead of the db stalls ingest forever.
-
-        Reinstalling claude-mem or restoring the db restarts ids from 1.
-        Ingest's WHERE s.id > watermark then matches nothing ever again. But
-        behind is negative, so it never crosses the threshold and reports
-        'ingest is current', while session-capture is green because the new db
-        records fine. Both checks pass and llmwiki receives nothing.
-        """
-        with tempfile.TemporaryDirectory() as d:
-            rows = self._run(d, watermark=12985, newest=50)
-            self.assertTrue(any(s == "stale" and "앞선다" in det for _, s, det in rows),
-                            [det for _, _, det in rows])
 
     def test_stranded_previous_vault_is_reported_until_it_is_gone(self) -> None:
         """Once the swap is done, state matches the new vault and every check
@@ -769,6 +632,84 @@ class LlmwikiCaptureTest(unittest.TestCase):
             self.assertTrue(rows)
             for _, s, det in rows:
                 self.assertNotIn(s, DOC.BAD_STATES, det)
+
+
+class NativeCaptureTest(unittest.TestCase):
+    """Same outcome-not-registration approach as LlmwikiCaptureTest, but for
+    the claude-native/codex-native JSONL sources instead of claude-mem's db."""
+
+    QUIET = 600
+
+    def _session_file(self, root: Path, name: str, age_seconds: float) -> Path:
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('{"type": "session_meta"}\n', encoding="utf-8")
+        when = time.time() - age_seconds
+        os.utime(path, (when, when))
+        return path
+
+    def _run(self, d, *, claude_files=(), codex_files=()):
+        """Each of claude_files/codex_files is (name, age_seconds, mark_processed).
+
+        Files are written first so their real mtimes are known, and only then
+        is state.json built -- a marked file's exact on-disk mtime goes into
+        native_files:<source>:<host>, so "already processed" means "processed
+        at this mtime", matching what check_native_capture itself compares.
+        """
+        state = Path(d) / "share"
+        state.mkdir(parents=True)
+        host = DOC._llmwiki_host()
+
+        claude_root = Path(d) / "claude-projects"
+        codex_root = Path(d) / "codex-sessions"
+        blob = {"watermark": {}}
+        for source, root, specs in (
+            ("claude-native", claude_root, claude_files),
+            ("codex-native", codex_root, codex_files),
+        ):
+            marks: dict[str, float] = {}
+            for name, age, mark_processed in specs:
+                path = self._session_file(root, name, age)
+                if mark_processed:
+                    marks[str(path)] = path.stat().st_mtime
+            if marks:
+                blob[f"native_files:{source}:{host}"] = marks
+
+        (state / "state.json").write_text(json.dumps(blob), encoding="utf-8")
+
+        with mock.patch.object(DOC, "LLMWIKI_STATE", state), \
+             mock.patch.object(DOC, "NATIVE_CAPTURE_ROOTS",
+                                {"claude-native": claude_root, "codex-native": codex_root}):
+            return DOC.check_native_capture(Path(d)), claude_root, codex_root, host
+
+    def test_missing_roots_are_skipped_not_flagged_bad(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            rows, _, _, _ = self._run(d)
+            for _, s, _ in rows:
+                self.assertEqual(s, "skip")
+
+    def test_processed_stable_file_is_ok(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            rows, _, _, _ = self._run(
+                d, claude_files=[("p/sess-1.jsonl", self.QUIET * 2, True)],
+            )
+            claude_rows = [r for r in rows if r[0] == "native-capture" and "claude-native" in r[2]]
+            self.assertTrue(claude_rows)
+            self.assertNotIn("stale", [s for _, s, _ in claude_rows])
+
+    def test_many_unprocessed_stable_files_is_stale(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            files = [(f"p/sess-{i}.jsonl", self.QUIET * 2, False) for i in range(20)]
+            rows, _, _, _ = self._run(d, claude_files=files)
+            self.assertTrue(any(
+                s == "stale" and "claude-native" in det for _, s, det in rows
+            ), rows)
+
+    def test_in_progress_file_does_not_count_as_unprocessed(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            rows, _, _, _ = self._run(d, claude_files=[("p/sess-live.jsonl", 5, False)])
+            claude_rows = [r for r in rows if r[0] == "native-capture" and "claude-native" in r[2]]
+            self.assertTrue(any("0/0" in det for _, _, det in claude_rows), claude_rows)
 
 
 class LaunchdJobsTest(unittest.TestCase):

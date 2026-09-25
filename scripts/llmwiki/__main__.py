@@ -47,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
     init_p = sub.add_parser("init", help="vault 생성")
     init_p.add_argument("--force", action="store_true")
 
-    sub.add_parser("ingest", help="claude-mem 증분 임포트")
+    sub.add_parser("ingest", help="세션 로그 증분 임포트 (native + 남은 claude-mem 이력)")
     sub.add_parser("compile", help="이벤트에서 vault 뷰 재생성")
     sub.add_parser("lint")
     sub.add_parser("status")
@@ -261,8 +261,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "ingest":
+        result: dict = {}
         db = Path.home() / ".claude-mem" / "claude-mem.db"
-        print(_load("ingest").run(home, db))
+        # Live capture first, so a legacy claude-mem failure cannot skip it.
+        result["native"] = _load("native_ingest").run(home)
+        if db.exists():
+            result["claude-mem"] = _load("ingest").run(home, db)
+        print(result)
         return 0
 
     if args.command in ("lint", "compile"):

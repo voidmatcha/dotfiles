@@ -1,1 +1,1 @@
-"""llmwiki: compiles claude-mem session history into an Obsidian vault."""
+"""llmwiki: compiles Claude/Codex session history into an Obsidian vault."""

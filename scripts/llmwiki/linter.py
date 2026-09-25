@@ -70,6 +70,18 @@ def run(home: Path, vault: Path, cfg) -> tuple[list[str], list[str]]:
     task_ids: set[str] = set()
     slugs: list[str] = []
 
+    # Every frontmatter-bearing note participates in an Obsidian view, search,
+    # or link target even when llmwiki does not generate it. Limiting the strict
+    # pass to tasks/ and projects/ let malformed jobs, companies, and records
+    # disappear from Bases while `llmwiki lint` still returned success.
+    for page in sorted(vault.rglob("*.md")):
+        rel_path = page.relative_to(vault)
+        if any(part.startswith(".") for part in rel_path.parts):
+            continue
+        text = page.read_text(encoding="utf-8", errors="replace")
+        if not _strict_ok(text):
+            errors.append(f"{rel_path}: 프론트매터가 엄격 파서를 통과하지 못함")
+
     for folder, required in (("tasks", TASK_REQUIRED), ("projects", PROJECT_REQUIRED)):
         base = vault / folder
         for page in sorted(base.glob("*.md")) if base.exists() else []:
@@ -77,8 +89,6 @@ def run(home: Path, vault: Path, cfg) -> tuple[list[str], list[str]]:
             rel = f"{folder}/{page.name}"
             for problem in markers.validate(text):
                 errors.append(f"{rel}: {problem}")
-            if not _strict_ok(text):
-                errors.append(f"{rel}: 프론트매터가 엄격 파서를 통과하지 못함")
             meta, _ = frontmatter.parse(text)
             for key in required:
                 if key not in meta:
