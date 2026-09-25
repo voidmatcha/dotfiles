@@ -15,8 +15,6 @@
   },
   "enableAllProjectMcpServers": false,
   "enabledMcpjsonServers": [
-    "serena",
-    "codegraph",
     "context7",
     "figma-developer-mcp"
   ],
@@ -42,12 +40,6 @@
     "project-session-manager": "user-invocable-only"
   },
   "allowedMcpServers": [
-    {
-      "serverName": "serena"
-    },
-    {
-      "serverName": "codegraph"
-    },
     {
       "serverName": "context7"
     },
@@ -286,6 +278,9 @@
   "enabledPlugins": {
     "claude-hud@claude-hud": true,
     "security-guidance@claude-plugins-official": true,
+    "pyright-lsp@claude-plugins-official": true,
+    "typescript-lsp@claude-plugins-official": true,
+    "jdtls-lsp@claude-plugins-official": true,
     "local-skills@dotfiles-local": true,
     "ui-clone-skills@voidmatcha": true
   },

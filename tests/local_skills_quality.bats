@@ -37,7 +37,7 @@ teardown() {
 }
 
 @test "dotfiles-backed skills use an explicit repo root instead of caller cwd" {
-  for skill in agent-reap agent-usage-audit code-intel-doctor dotfiles-verify source-provenance work-scope-guard; do
+  for skill in agent-reap agent-usage-audit dotfiles-verify source-provenance work-scope-guard; do
     file="$REPO_ROOT/plugins/local-skills/skills/$skill/SKILL.md"
     grep -q 'DOTFILES_DIR=' "$file"
     ! grep -Eq "[\`]?python3 scripts/|[\`]?bash scripts/" "$file"

@@ -1,7 +1,7 @@
 {
   "name": "local-skills",
-  "version": "0.1.23",
-  "description": "Local skills bundle for dotfiles verification, usage audits, code-intel readiness, worktree code-server links, verified local preview servers, work-scope safety, context/cache pressure checks, source provenance, and runaway agent-process cleanup.",
+  "version": "0.1.24",
+  "description": "Local skills bundle for dotfiles verification, usage audits, worktree code-server links, verified local preview servers, work-scope safety, context/cache pressure checks, source provenance, and runaway agent-process cleanup.",
   "author": {
     "name": "YONGJAE LEE",
     "url": "https://github.com/voidmatcha"
@@ -56,7 +56,7 @@
   "interface": {
     "displayName": "Local Skills",
     "shortDescription": "Local dotfiles verification, worktree links, public research, local previews, audit, context-check, and claim checks.",
-    "longDescription": "Repo-local skills for verifying this dotfiles setup, opening git worktrees in browser VS Code, serving generated static artifacts through verified private localhost/LAN/Tailscale preview URLs, auditing local agent usage, checking code-intel readiness, guarding work-scope boundaries, deciding context/cache handoffs. Includes verify-output for evidence-first hallucination and claim checks.",
+    "longDescription": "Repo-local skills for verifying this dotfiles setup, opening git worktrees in browser VS Code, serving generated static artifacts through verified private localhost/LAN/Tailscale preview URLs, auditing local agent usage, guarding work-scope boundaries, deciding context/cache handoffs. Includes verify-output for evidence-first hallucination and claim checks.",
     "developerName": "YONGJAE LEE",
     "category": "Developer Tools",
     "capabilities": [
@@ -69,7 +69,6 @@
       "Give me a Tailscale code-server link for this git worktree.",
       "Serve this generated report with a verified private preview URL.",
       "Audit whether my local agents and skills are actually being used.",
-      "Check codegraph and serena readiness for this repo.",
       "Check whether this agent session should continue, compact, clear, or hand over.",
       "Hand over this task to fresh Codex and Claude tabs, verify ACK/READY, then close this tab.",
       "Research this public topic with agent-reach and cite the checked sources.",

@@ -74,6 +74,9 @@ assert plugins == {
     "claude-hud@claude-hud": True,
     "local-skills@dotfiles-local": True,
     "security-guidance@claude-plugins-official": True,
+    "pyright-lsp@claude-plugins-official": True,
+    "typescript-lsp@claude-plugins-official": True,
+    "jdtls-lsp@claude-plugins-official": True,
     "ui-clone-skills@voidmatcha": True,
 }
 

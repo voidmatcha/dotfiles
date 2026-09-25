@@ -392,16 +392,16 @@ SH
   [[ "$output" == *'ensure_local_bin_block "$HOME/.profile" bash'* ]]
 }
 
-@test "zshrc agent entrypoint keeps the serena system-prompt override" {
+@test "zshrc agent entrypoint keeps Claude's own system prompt" {
   zshrc="$REPO_ROOT/configs/.zshrc"
 
-  # claude(): serena system-prompt override, then auth-profile routing to the
-  # resolved binary (with a direct fallback when dotfiles-auth is unavailable).
-  grep -q 'serena prompts print-cc-system-prompt-override' "$zshrc"
-  grep -q -- '--system-prompt=' "$zshrc"
+  # claude(): auth-profile routing to the resolved binary (with a direct
+  # fallback when dotfiles-auth is unavailable). Replacing Claude Code's system
+  # prompt (the old serena override) dropped its environment block.
+  ! grep -q 'serena' "$zshrc"
+  ! grep -q -- '--system-prompt' "$zshrc"
   grep -q 'claude_bin="$(whence -p claude)"' "$zshrc"
-  grep -q 'dotfiles-auth run auto -- "${launch\[@\]}"' "$zshrc"
-  grep -q '"${launch\[@\]}"' "$zshrc"
+  grep -q 'dotfiles-auth run auto -- "$claude_bin" "$@"' "$zshrc"
 
   # No proxy wrapper entrypoints remain on the agent launch path.
   ! grep -q 'claudeh' "$zshrc"
@@ -1194,7 +1194,7 @@ assert any('Tailscale code-server link' in prompt for prompt in codex['interface
 assert codex_market['name'] == 'dotfiles-local'
 assert codex_market['plugins'][0]['name'] == 'local-skills'
 assert codex_market['plugins'][0]['source'] == {'source': 'local', 'path': './plugins/local-skills'}
-for skill in ['dotfiles-verify', 'agent-usage-audit', 'agent-reach', 'code-intel-doctor', 'worktree-open', 'work-scope-guard', 'source-provenance']:
+for skill in ['dotfiles-verify', 'agent-usage-audit', 'agent-reach', 'worktree-open', 'work-scope-guard', 'source-provenance']:
     assert (root / 'plugins/local-skills/skills' / skill / 'SKILL.md').exists(), skill
 assert not (root / 'plugins/local-skills/skills/cmux-handoff-runner/SKILL.md').exists()
 assert not (root / 'plugins/local-skills/skills/handover').exists()
@@ -1406,8 +1406,6 @@ PY
   # README describes Codex MCP entries by name without hardcoding exact
   # [mcp_servers.*] token — the prose moves when entries are added/removed.
   grep -q 'mcp_servers' "$REPO_ROOT/README.md"
-  grep -q 'serena' "$REPO_ROOT/README.md"
-  grep -q 'codegraph' "$REPO_ROOT/README.md"
   grep -q 'personal/default \[Figma hosted MCP\]' "$REPO_ROOT/README.md"
   grep -q 'Company Figma context is separate' "$REPO_ROOT/README.md"
   grep -q 'figma-developer-mcp' "$REPO_ROOT/README.md"
@@ -1425,6 +1423,9 @@ settings = json.loads((root / "configs/claude-settings.json").read_text())
 assert settings["enabledPlugins"] == {
     "claude-hud@claude-hud": True,
     "security-guidance@claude-plugins-official": True,
+    "pyright-lsp@claude-plugins-official": True,
+    "typescript-lsp@claude-plugins-official": True,
+    "jdtls-lsp@claude-plugins-official": True,
     "local-skills@dotfiles-local": True,
     "ui-clone-skills@voidmatcha": True,
 }
@@ -1434,6 +1435,9 @@ plugins = re.search(r"PLUGINS=\((.*?)\n\)", script, re.S).group(1)
 for plugin in (
     "claude-hud@claude-hud",
     "security-guidance@claude-plugins-official",
+    "pyright-lsp@claude-plugins-official",
+    "typescript-lsp@claude-plugins-official",
+    "jdtls-lsp@claude-plugins-official",
 ):
     assert plugin in plugins
 for retired in (
@@ -1493,7 +1497,7 @@ _run_retired_mcp_cleanup() {
 {
   "mcpServers": {
     "chrome-devtools": {"command": "npx", "args": ["chrome-devtools-mcp@latest"]},
-    "serena": {"command": "uvx", "args": ["serena"]}
+    "keep-me": {"command": "uvx", "args": ["keep-me"]}
   }
 }
 JSON
@@ -1525,7 +1529,7 @@ import sys
 
 servers = json.load(open(sys.argv[1]))["mcpServers"]
 assert "chrome-devtools" not in servers
-assert "serena" in servers
+assert "keep-me" in servers
 PY
   grep -Fq 'chrome-devtools' "$REPO_ROOT/README.md"
   grep -Fq 'retired user-scope MCP' "$REPO_ROOT/README.md"
@@ -1756,16 +1760,12 @@ cfg = json.loads((Path('$REPO_ROOT') / 'configs/claude-settings.json').read_text
 mcp = json.loads((Path('$REPO_ROOT') / 'configs/mcp.json').read_text())
 assert cfg['enableAllProjectMcpServers'] is False
 assert cfg['enabledMcpjsonServers'] == [
-    'serena',
-    'codegraph',
     'context7',
     'figma-developer-mcp',
 ]
 assert cfg['disabledMcpjsonServers'] == []
 assert cfg['allowManagedMcpServersOnly'] is True
 assert cfg['allowedMcpServers'] == [
-    {'serverName': 'serena'},
-    {'serverName': 'codegraph'},
     {'serverName': 'context7'},
     {'serverName': 'exa'},
     {'serverName': 'linkedin'},
@@ -1776,8 +1776,10 @@ assert cfg['allowedMcpServers'] == [
     {'serverName': 'atlassian-work-rw'},
 ]
 assert {'serverName': 'filesystem'} in cfg['deniedMcpServers']
-assert 'serena' in mcp['mcpServers']
-assert 'codegraph' in mcp['mcpServers']
+assert 'serena' not in mcp['mcpServers']
+assert 'codegraph' not in mcp['mcpServers']
+for lsp in ('pyright-lsp', 'typescript-lsp', 'jdtls-lsp'):
+    assert cfg['enabledPlugins'].get(f'{lsp}@claude-plugins-official') is True, lsp
 assert 'context7' in mcp['mcpServers']
 # Every server claude.sh registers from mcp.json must clear the allowlist,
 # or registration fails at install time with an enterprise-policy block.
@@ -2152,7 +2154,7 @@ JSON
   grep -q 'Rejected:' "$REPO_ROOT/README.md"
   grep -q 'Tool routing' "$REPO_ROOT/README.md"
   grep -q 'Jina Reader' "$REPO_ROOT/README.md"
-  grep -q 'codegraph' "$REPO_ROOT/README.md"
+  grep -q 'pyright-lsp' "$REPO_ROOT/README.md"
   grep -q 'agent-browser' "$REPO_ROOT/README.md"
   grep -q 'qualitative token-pressure control' "$REPO_ROOT/README.md"
   grep -q 'targeted browser observation' "$REPO_ROOT/README.md"

@@ -34,6 +34,7 @@ RETIRED_BREW_TAPS=(
 )
 
 RETIRED_NPM_PACKAGES=(
+  "@colbymchenry/codegraph"
   "@voidmatcha/agentwatch"
   "agent-resumer"
   "oh-my-codex"
@@ -43,6 +44,7 @@ RETIRED_NPM_PACKAGES=(
 
 RETIRED_UV_TOOLS=(
   "headroom-ai"
+  "serena-agent"
 )
 
 RETIRED_PIPX_PACKAGES=(
@@ -305,6 +307,10 @@ retire_managed_symlink "$HOME/.tmux.conf" "/configs/.tmux.conf"
 # first, then the ~/.hermes checkout + venv, both moved recoverably.
 retire_managed_symlink "$HOME/.local/bin/hermes" "/.hermes/hermes-agent/venv/bin/hermes"
 retire_path "$HOME/.hermes"
+# serena's home: downloaded language servers (GBs), logs, global memories.
+retire_path "$HOME/.serena"
+# codegraph's home: telemetry queue and update-check state only.
+retire_path "$HOME/.codegraph"
 retire_managed_symlink "$HOME/.claude/commands/orchestrate.md" "/configs/commands/orchestrate.md"
 retire_managed_symlink "$HOME/.claude/hooks/skill-eval.sh" "/configs/hooks/skill-eval.sh"
 retire_managed_symlink "$HOME/.claude/hooks/suggest-compact.sh" "/configs/hooks/suggest-compact.sh"

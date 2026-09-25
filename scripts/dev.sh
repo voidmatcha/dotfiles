@@ -166,52 +166,10 @@ else
   fi
 fi
 
-# ── serena (MCP server: semantic code search + editing) ──
-info "Checking serena..."
-if $DRY_RUN; then
-  if $UPGRADE; then
-    info "[dry-run] uv tool upgrade serena-agent --prerelease=allow && serena init"
-  else
-    info "[dry-run] uv tool install serena-agent@latest if missing && serena init"
-  fi
-elif ! command -v uv &>/dev/null; then
-  warn "uv not installed — skipping serena (run brew bundle first)"
-else
-  if ! command -v serena &>/dev/null; then
-    info "Installing serena via uv..."
-    if ! uv tool install -p 3.13 serena-agent@latest --prerelease=allow; then
-      warn "serena install failed — try manually: uv tool install -p 3.13 serena-agent@latest --prerelease=allow"
-    fi
-  elif $UPGRADE; then
-    info "Ensuring serena is at the latest release..."
-    uv tool upgrade serena-agent --prerelease=allow \
-      || warn "serena update failed — continuing with the installed version"
-  else
-    info "serena already installed"
-  fi
-
-  # serena init is idempotent; safe to re-run on existing setups.
-  # 120s timeout: first run can stall on LSP backend downloads.
-  if command -v serena &>/dev/null; then
-    info "Initialising serena (language server backend)..."
-    if ! with_timeout 120 serena init </dev/null; then
-      warn "serena init failed or timed out — run manually with: serena init"
-    fi
-  fi
-fi
-
 # ── defuddle (clean web page extraction) ──
 info "Checking defuddle..."
 ensure_npm_global_latest "defuddle" "defuddle" \
   || warn "defuddle install/update failed — check manually"
-
-# ── codegraph (pre-indexed code knowledge graph MCP for Claude/Codex) ──
-# Read-only complement to serena. Per-project SQLite index built by tree-sitter;
-# zero-config, watcher auto-syncs on save. Personal user-scope only — not in
-# NAVER MCP catalog, so excluded from ~/work/.mcp.json (company project scope).
-info "Checking codegraph..."
-ensure_npm_global_latest "@colbymchenry/codegraph" "codegraph" \
-  || warn "codegraph install/update failed — check manually"
 
 # ── ccusage (Claude Code usage dashboard) ──
 info "Checking ccusage..."

@@ -30,7 +30,7 @@ source "$ZSH/oh-my-zsh.sh"
 [ -r "$HOME/.local/share/zsh/site-functions/_dotfiles-auth" ] && \
   source "$HOME/.local/share/zsh/site-functions/_dotfiles-auth"
 
-# ── Local bin (early — uv tool installs go here, serena check below needs it) ──
+# ── Local bin (early — uv tool and native installers put binaries here) ──
 export PATH="$HOME/.local/bin:$PATH"
 
 # ── nvm ──
@@ -59,25 +59,17 @@ command -v atuin &>/dev/null && eval "$(atuin init zsh --disable-up-arrow)"
 # ── direnv ──
 command -v direnv &>/dev/null && eval "$(direnv hook zsh)"
 
-# ── Claude Code: serena system-prompt override ──
-# Serena's prompt-override counteracts Opus/Claude Code bias against external
-# MCP tools. Bypass the function entirely with `command claude`.
+# Keep API and MCP credentials process-scoped. Git-local
+# `dotfiles.authProfile` selects personal-ro/work-ro; work-rw stays explicit.
+# Claude runs with its own system prompt; bypass the wrapper with `command claude`.
 if command -v claude &>/dev/null; then
   claude() {
-    local -a extra launch
     local claude_bin
     claude_bin="$(whence -p claude)"
-    # serena prompt override (optional — skipped if serena absent).
-    if command -v serena &>/dev/null; then
-      local override
-      override="$(serena prompts print-cc-system-prompt-override 2>/dev/null)"
-      [ -n "$override" ] && extra+=(--system-prompt="$override")
-    fi
-    launch=("$claude_bin" ${extra[@]+"${extra[@]}"} "$@")
     if command -v dotfiles-auth &>/dev/null; then
-      dotfiles-auth run auto -- "${launch[@]}"
+      dotfiles-auth run auto -- "$claude_bin" "$@"
     else
-      "${launch[@]}"
+      "$claude_bin" "$@"
     fi
   }
 fi

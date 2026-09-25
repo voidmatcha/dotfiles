@@ -1,7 +1,7 @@
 {
   "name": "local-skills",
-  "version": "0.1.23",
-  "description": "Local skills bundle for dotfiles verification, usage audits, code-intel readiness, worktree code-server links, verified local preview servers, work-scope safety, context/cache pressure checks, source provenance, and runaway agent-process cleanup.",
+  "version": "0.1.24",
+  "description": "Local skills bundle for dotfiles verification, usage audits, worktree code-server links, verified local preview servers, work-scope safety, context/cache pressure checks, source provenance, and runaway agent-process cleanup.",
   "author": {
     "name": "YONGJAE LEE",
     "url": "https://github.com/voidmatcha"

@@ -280,6 +280,12 @@ PLUGIN_MARKETPLACES=(
 PLUGINS=(
   "claude-hud@claude-hud"
   "security-guidance@claude-plugins-official"
+  # Native code intelligence: automatic diagnostics after edits plus the LSP
+  # tool (definition, references, hover, symbols). Binaries come from the
+  # Brewfile (pyright, typescript-language-server, jdtls).
+  "pyright-lsp@claude-plugins-official"
+  "typescript-lsp@claude-plugins-official"
+  "jdtls-lsp@claude-plugins-official"
 )
 
 RETIRED_PLUGINS=(
@@ -428,6 +434,11 @@ fi
 # ~/.claude.json directly.
 RETIRED_USER_MCPS=(
   "chrome-devtools"
+  # Replaced by the native LSP plugins above: serena failed ~15% of calls
+  # (one auto-detected language per checkout, re-created in every worktree)
+  # and codegraph was unused without per-repo indexes.
+  "serena"
+  "codegraph"
 )
 
 prune_retired_user_mcps() {

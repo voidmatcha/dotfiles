@@ -31,8 +31,8 @@ safety, and routing here; open this dotfiles repo's `README.md` for detailed com
 
 ## Tool and content routing
 
-- Use codegraph for cross-file code flow, serena for symbol-accurate edits, and
-  direct file reads for a few known lines.
+- Navigate code with `rg`, direct reads, and (Claude) the native LSP tool; after
+  edits run the project's checks (`pyright`, `tsc --noEmit`, `shellcheck`, Java build).
 - Route public web research through `agent-reach`; it owns source selection and
   bot-wall escalation. Use `context-check` for session pressure.
 - Checking or reviewing an English-to-Korean translation or a Korean rewrite uses

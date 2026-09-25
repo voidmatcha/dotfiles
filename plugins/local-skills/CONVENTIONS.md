@@ -63,7 +63,6 @@ not the name. This index is for the judgment-call ones that are easy to forget:
 | About to commit to a costly, hard-to-reverse plan | `premortem` |
 | Need public web/GitHub research beyond local files | `agent-reach` |
 | Imported or adapted an external agent asset | `source-provenance` |
-| CodeGraph or Serena config/index looks stale | `code-intel-doctor` |
 | Decide whether overlapping agent surfaces should be pruned | `agent-usage-audit` |
 | Mine repeated corrections from local session JSONL | `session-feedback-audit` |
 | Check or review an English-to-Korean translation or a Korean rewrite | `gyojeong` (repo `~/Documents/gyojeong`) |

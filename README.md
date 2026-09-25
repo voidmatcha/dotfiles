@@ -177,7 +177,6 @@ Local skills turn recurring session decisions into named, checkable procedures. 
 | Need public internet evidence beyond the repo. | [`agent-reach`](plugins/local-skills/skills/agent-reach/SKILL.md) | Routes public web, GitHub, social, video, and RSS research while keeping internal URLs out of hosted readers. |
 | Clean stuck or runaway agent processes. | [`agent-reap`](plugins/local-skills/skills/agent-reap/SKILL.md) | Finds orphaned Claude or Codex related processes. Killing remains explicit. |
 | Decide what agent surfaces to prune. | [`agent-usage-audit`](plugins/local-skills/skills/agent-usage-audit/SKILL.md) | Audits installed agents, skills, commands, MCPs, and recent usage. |
-| Diagnose stale code intelligence. | [`code-intel-doctor`](plugins/local-skills/skills/code-intel-doctor/SKILL.md) | Checks codegraph and serena setup, Codex config, per-repo indexes, and live CodeGraph status; `--strict` fails closed on unknown status fields. |
 | Decide continue, compact, clear, or hand off. | [`context-check`](plugins/local-skills/skills/context-check/SKILL.md) | Reads context, cache, and handoff pressure before changing session state. |
 | Apply dotfiles changes to this machine. | [`dotfiles-sync`](plugins/local-skills/skills/dotfiles-sync/SKILL.md) | Judges the LLM tooling layer — plugin delivery, hook registration, skill pins, and which side wins when repo and machine diverge — then delegates every mutation to `update.sh`. |
 | Verify dotfiles before install or publish. | [`dotfiles-verify`](plugins/local-skills/skills/dotfiles-verify/SKILL.md) | Runs install, config, and plugin smoke checks for this repo. |
@@ -208,7 +207,7 @@ Claude/Codex sessions.
 | Surface | Config | Policy |
 | --- | --- | --- |
 | [Claude Code] MCP | [`configs/mcp.json`](configs/mcp.json) | Registers local and hosted MCPs, including profile-routed Figma and the official pinned Zeplin server. Hooks and deny rules catch common mistakes. |
-| [Codex] MCP | [`configs/codex/config.toml`](configs/codex/config.toml) | Registers [serena], [codegraph], [context7], [OpenAI Docs MCP], personal/default [Figma hosted MCP][Figma MCP], and disabled Zeplin/Atlassian profiles. |
+| [Codex] MCP | [`configs/codex/config.toml`](configs/codex/config.toml) | Registers [context7], [OpenAI Docs MCP], personal/default [Figma hosted MCP][Figma MCP], and disabled Zeplin/Atlassian profiles. |
 | [Claude Code] Atlassian profiles | [`configs/atlassian-mcp/`](configs/atlassian-mcp/) | Project-scope, one-server templates. Load only `personal-ro.json`, `work-ro.json`, or `work-rw.json` for the active project. |
 | Company/local fallback | `company/` overlay when present | Uses company-scoped MCP or local browser surfaces when hosted tools are inappropriate. |
 
@@ -304,8 +303,7 @@ Do not route internal URLs through hosted tools such as [Exa], [Jina Reader], or
 
 | Task | Default tool | Reason |
 | --- | --- | --- |
-| Explain code flow, route handlers, or symbol traces. | [codegraph] | Pre-indexed graph for cross-file flow. |
-| Rename, edit, or inspect references. | [serena] | LSP-backed symbol-aware edits and references. |
+| Find definitions, references, or type errors in Python, TS/JS, or Java. | Claude Code LSP plugins ([`pyright-lsp`, `typescript-lsp`, `jdtls-lsp`][Claude Code LSP]) | Native LSP tool plus diagnostics after every edit, with no MCP server. Codex has no LSP: it runs `pyright`, `tsc --noEmit`, `shellcheck`, or the Java build per `AGENTS.md`. |
 | Clean public web page extraction. | [Jina Reader] or [defuddle] | Fast Markdown extraction for public pages. Example: `defuddle parse <url> --markdown`. |
 | Broad public web research. | [Exa] | Public search only, not for sensitive or internal URLs. |
 | Authenticated or sensitive browsing. | [agent-browser] with an identity-specific persistent profile | Keeps auth and internal context out of hosted readers without exposing the daily Chrome profile. |
@@ -427,7 +425,6 @@ bats tests/
 bash scripts/verify.sh --quick
 bash scripts/secret-scan.sh --required
 bash scripts/doctor.sh
-python3 scripts/code_intel_doctor.py --json --strict .
 python3 scripts/source_provenance_audit.py --strict --format json
 ```
 
@@ -475,7 +472,6 @@ See [`company/README.md`](company/README.md) for overlay maintenance.
 [Bats]: https://github.com/bats-core/bats-core
 [Claude Code]: https://docs.anthropic.com/en/docs/claude-code/overview
 [code-server]: https://coder.com/docs/code-server/latest
-[codegraph]: https://www.npmjs.com/package/@colbymchenry/codegraph
 [Codex]: https://github.com/openai/codex
 [context7]: https://github.com/upstash/context7
 [Corepack]: https://nodejs.org/api/corepack.html
@@ -504,7 +500,7 @@ See [`company/README.md`](company/README.md) for overlay maintenance.
 [rdt-cli]: https://github.com/jackwener/rdt-cli
 [RTK]: https://www.rtk-ai.app/
 [SDKMAN!]: https://sdkman.io/
-[serena]: https://github.com/oraios/serena
+[Claude Code LSP]: https://code.claude.com/docs/en/plugins/code-intelligence
 [Tailscale]: https://tailscale.com/
 [Tailscale Serve]: https://tailscale.com/kb/1242/tailscale-serve/
 [Tailscale SSH]: https://tailscale.com/kb/1193/tailscale-ssh/

@@ -5,7 +5,10 @@ tap "oven-sh/bun"
 brew "git"
 brew "git-filter-repo"           # surgical rewrites of git history (author, paths, etc.)
 brew "gh"
-brew "uv"                        # Astral's fast Python package/tool installer (used by serena)
+brew "uv"                        # Astral's fast Python package/tool installer
+brew "pyright"                   # Python language server for Claude Code's pyright-lsp plugin
+brew "typescript-language-server" # TS/JS language server for Claude Code's typescript-lsp plugin
+brew "jdtls"                     # Java language server for Claude Code's jdtls-lsp plugin (brings its own openjdk)
 brew "curl"
 brew "wget"
 brew "jq"                       # JSON parser/filter

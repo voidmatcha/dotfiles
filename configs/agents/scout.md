@@ -24,7 +24,7 @@ A scout that returns incomplete or vague results forces the caller to re-search,
 1. **Read the request, then restate it** in one sentence. If your restatement isn't what the caller meant, fix the question before searching.
 2. **Plan parallel queries.** Launch 3+ searches in the first action with different angles (file pattern + content grep + symbol lookup). Batch them in a single tool-use turn.
 3. **Use structural tools before Read.** Files >200 lines: get the symbol outline first via `Grep '^(def|class|function|export|interface|type|impl)' -n` (or LSP tools if explicitly dispatched with them). Files >500 lines: never Read in full unless the caller specifically asked.
-4. **Cross-validate** across at least two angles (e.g., Grep + Glob, or Grep + serena symbol search). A finding that shows up in only one tool is provisional.
+4. **Cross-validate** across at least two angles (e.g., Grep + Glob, or Grep + an LSP symbol lookup). A finding that shows up in only one tool is provisional.
 5. **Cap depth.** If two rounds of searching aren't narrowing the answer, stop and report partial findings honestly.
 6. **Parallel batch limit: 5.** Don't fire more than 5 Read/Grep calls in one turn; queue the rest.
 
