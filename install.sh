@@ -175,10 +175,10 @@ fi
 # 부르지 않으면 영원히 돌지 않는다 - 실측으로 볼트가 14시간 밀린 적이 있다.
 ensure_dir "$HOME/Library/LaunchAgents"
 ensure_dir "$HOME/Library/Logs"
-render_file "$DOTFILES_DIR/configs/llmwiki/com.yongjae.llmwiki.plist" \
-  "$HOME/Library/LaunchAgents/com.yongjae.llmwiki.plist"
-render_file "$DOTFILES_DIR/configs/llmwiki/com.yongjae.llmwiki-web.plist" \
-  "$HOME/Library/LaunchAgents/com.yongjae.llmwiki-web.plist"
+render_file "$DOTFILES_DIR/configs/llmwiki/com.user.llmwiki.plist" \
+  "$HOME/Library/LaunchAgents/com.user.llmwiki.plist"
+render_file "$DOTFILES_DIR/configs/llmwiki/com.user.llmwiki-web.plist" \
+  "$HOME/Library/LaunchAgents/com.user.llmwiki-web.plist"
 
 reload_launch_agent() {
   local label="$1" plist="$2"
@@ -200,20 +200,20 @@ reload_launch_agent() {
 }
 
 if $DRY_RUN; then
-  info "[dry-run] launchctl bootstrap com.yongjae.llmwiki, com.yongjae.llmwiki-web"
+  info "[dry-run] launchctl bootstrap com.user.llmwiki, com.user.llmwiki-web"
 elif command -v launchctl >/dev/null 2>&1; then
-  for _job in com.yongjae.llmwiki com.yongjae.llmwiki-web; do
+  for _job in com.user.llmwiki com.user.llmwiki-web; do
     reload_launch_agent "$_job" "$HOME/Library/LaunchAgents/$_job.plist" || true
   done
 fi
 # 주간 점검. 검사가 있어도 아무도 돌리지 않으면 두 달이 지나간다.
-render_file "$DOTFILES_DIR/configs/launchd/com.yongjae.dotfiles-doctor.plist" \
-  "$HOME/Library/LaunchAgents/com.yongjae.dotfiles-doctor.plist"
+render_file "$DOTFILES_DIR/configs/launchd/com.user.dotfiles-doctor.plist" \
+  "$HOME/Library/LaunchAgents/com.user.dotfiles-doctor.plist"
 if $DRY_RUN; then
-  info "[dry-run] launchctl bootstrap com.yongjae.dotfiles-doctor"
+  info "[dry-run] launchctl bootstrap com.user.dotfiles-doctor"
 elif command -v launchctl >/dev/null 2>&1; then
-  reload_launch_agent "com.yongjae.dotfiles-doctor" \
-    "$HOME/Library/LaunchAgents/com.yongjae.dotfiles-doctor.plist" || true
+  reload_launch_agent "com.user.dotfiles-doctor" \
+    "$HOME/Library/LaunchAgents/com.user.dotfiles-doctor.plist" || true
 fi
 
 # 읽기 전용 뷰어를 tailnet 에만 연다. Funnel(공개)은 쓰지 않는다.

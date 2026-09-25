@@ -358,7 +358,7 @@ class HookFailureIsDiscoverableTest(unittest.TestCase):
 
 
 NIGHTLY_PLIST = (Path(__file__).parents[1] / "configs" / "llmwiki"
-                 / "com.yongjae.llmwiki.plist")
+                 / "com.user.llmwiki.plist")
 
 
 class NightlyChainTest(unittest.TestCase):

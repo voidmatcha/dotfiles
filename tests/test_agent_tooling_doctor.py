@@ -393,7 +393,7 @@ class LlmwikiCaptureTest(unittest.TestCase):
             (state / "bindings.ndjson").write_text(bindings, encoding="utf-8")
         if vault is not None:
             (state / "config.toml").write_text(f'vault = "{vault}"\n', encoding="utf-8")
-        plist_path = Path(d) / "com.yongjae.llmwiki.plist"
+        plist_path = Path(d) / "com.user.llmwiki.plist"
         if plist:
             plist_path.write_text("x", encoding="utf-8")
         errlog = Path(d) / "hook-errors.log"
@@ -719,12 +719,12 @@ class LaunchdJobsTest(unittest.TestCase):
     def _setup(self, d: str, *, installed=True, symlink=False, drifted=False):
         root = Path(d) / "repo"
         (root / "configs/llmwiki").mkdir(parents=True)
-        src = root / "configs/llmwiki/com.yongjae.job.plist"
+        src = root / "configs/llmwiki/com.user.job.plist"
         src.write_text("<plist>original</plist>", encoding="utf-8")
 
         agents = Path(d) / "LaunchAgents"
         agents.mkdir()
-        dst = agents / "com.yongjae.job.plist"
+        dst = agents / "com.user.job.plist"
         if installed:
             if symlink:
                 dst.symlink_to(src)
@@ -734,9 +734,9 @@ class LaunchdJobsTest(unittest.TestCase):
         return root, agents
 
     def _run(self, root, agents, *, loaded=True):
-        listing = "PID\tStatus\tLabel\n-\t0\tcom.yongjae.job\n" if loaded else "PID\tStatus\tLabel\n"
+        listing = "PID\tStatus\tLabel\n-\t0\tcom.user.job\n" if loaded else "PID\tStatus\tLabel\n"
         with mock.patch.object(DOC, "LAUNCH_AGENTS", agents), \
-             mock.patch.object(DOC, "REPO_LAUNCH_JOBS", {"com.yongjae.job": "configs/llmwiki"}), \
+             mock.patch.object(DOC, "REPO_LAUNCH_JOBS", {"com.user.job": "configs/llmwiki"}), \
              mock.patch.object(DOC.subprocess, "run",
                                return_value=mock.Mock(stdout=listing)):
             return DOC.check_launchd_jobs(root)[0]
@@ -774,9 +774,9 @@ class LaunchdJobsTest(unittest.TestCase):
         permanently red is a check nobody reads."""
         with tempfile.TemporaryDirectory() as d:
             root, agents = self._setup(d)
-            src = root / "configs/llmwiki/com.yongjae.job.plist"
+            src = root / "configs/llmwiki/com.user.job.plist"
             src.write_text("<plist>__HOME__/Library/Logs/job.log</plist>", encoding="utf-8")
-            (agents / "com.yongjae.job.plist").write_text(
+            (agents / "com.user.job.plist").write_text(
                 f"<plist>{Path.home()}/Library/Logs/job.log</plist>", encoding="utf-8")
             self.assertEqual(self._run(root, agents)[1], "ok")
 
@@ -810,6 +810,18 @@ class DuplicateCheckoutPathTest(unittest.TestCase):
             (home / "Documents/ui-clone-skills/skills").mkdir(parents=True)
             (home / ".local/share/ui-clone-skills/skills").mkdir(parents=True)
             with mock.patch.object(DOC.Path, "home", staticmethod(lambda: home)):
+                rows = DOC.check_duplicate_checkouts(home)
+            self.assertTrue(rows)
+            self.assertNotEqual(rows[0][1], "skip")
+
+    def test_dev_checkout_location_can_be_overridden(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            custom = home / "src/ui-clone-skills"
+            (custom / "skills").mkdir(parents=True)
+            (home / ".local/share/ui-clone-skills/skills").mkdir(parents=True)
+            with mock.patch.object(DOC.Path, "home", staticmethod(lambda: home)), \
+                 mock.patch.dict(os.environ, {"UI_CLONE_SKILLS_DEV_DIR": str(custom)}):
                 rows = DOC.check_duplicate_checkouts(home)
             self.assertTrue(rows)
             self.assertNotEqual(rows[0][1], "skip")

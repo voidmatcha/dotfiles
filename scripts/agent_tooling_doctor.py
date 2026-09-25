@@ -122,9 +122,9 @@ LAUNCH_AGENTS = Path.home() / "Library/LaunchAgents"
 # Jobs owned by the repo. plists are installed as copies rather than symlinks
 # (nothing guarantees launchd reads a symlink at login), so a copy can go stale.
 REPO_LAUNCH_JOBS = {
-    "com.yongjae.llmwiki": "configs/llmwiki",
-    "com.yongjae.llmwiki-web": "configs/llmwiki",
-    "com.yongjae.dotfiles-doctor": "configs/launchd",
+    "com.user.llmwiki": "configs/llmwiki",
+    "com.user.llmwiki-web": "configs/llmwiki",
+    "com.user.dotfiles-doctor": "configs/launchd",
 }
 
 
@@ -177,7 +177,7 @@ def check_launchd_jobs(root: Path) -> list[tuple[str, str, str]]:
 LLMWIKI_STATE = Path.home() / ".local/share/llmwiki"
 LLMWIKI_ERRLOG = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) \
     / "llmwiki" / "hook-errors.log"
-LLMWIKI_PLIST = Path.home() / "Library/LaunchAgents/com.yongjae.llmwiki.plist"
+LLMWIKI_PLIST = Path.home() / "Library/LaunchAgents/com.user.llmwiki.plist"
 CLAUDE_MEM_DB = Path.home() / ".claude-mem/claude-mem.db"
 NATIVE_CAPTURE_ROOTS = {
     "claude-native": Path.home() / ".claude" / "projects",
@@ -354,7 +354,7 @@ def check_llmwiki_capture(_root: Path) -> list[tuple[str, str, str]]:
     # Does the viewer actually respond? The process can be alive while the port
     # is dead, and back when it ran inside tmux it quietly vanished whenever the
     # window was closed.
-    web_plist = LLMWIKI_PLIST.with_name("com.yongjae.llmwiki-web.plist")
+    web_plist = LLMWIKI_PLIST.with_name("com.user.llmwiki-web.plist")
     if web_plist.exists():
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{LLMWIKI_PORT}/", timeout=3) as r:
@@ -513,8 +513,11 @@ def check_duplicate_checkouts(_root: Path) -> list[tuple[str, str, str]]:
     # ui-clone-skills. Hardcoding a single name means comparing nothing from
     # then on while quietly passing. Scan the candidates and use the one that
     # exists.
-    checkouts = [Path.home() / "Documents/ui-clone-skills",
-                 Path.home() / "Documents/ui-skills"]
+    # UI_CLONE_SKILLS_DEV_DIR points at a checkout kept anywhere else.
+    override = os.environ.get("UI_CLONE_SKILLS_DEV_DIR", "").strip()
+    checkouts = ([Path(override).expanduser()] if override else
+                 [Path.home() / "Documents/ui-clone-skills",
+                  Path.home() / "Documents/ui-skills"])
     dev = next((p for p in checkouts if p.is_dir()), None)
     if dev is None:
         # Emitting no line at all is indistinguishable from "checked, no

@@ -271,6 +271,11 @@ retire_launch_agent "com.user.opencode-web"
 retire_launch_agent "com.user.duckdns"
 retire_launch_agent "com.user.agentwatch"
 retire_launch_agent "com.user.purplemux"
+# Renamed to com.user.* like every other repo LaunchAgent; install.sh loads the
+# new labels after this runs.
+retire_launch_agent "com.yongjae.llmwiki"
+retire_launch_agent "com.yongjae.llmwiki-web"
+retire_launch_agent "com.yongjae.dotfiles-doctor"
 retire_path "$HOME/.local/bin/agent-resumer-launch.sh"
 retire_path "$HOME/.local/bin/opencode-web-launch.sh"
 retire_path "$HOME/.local/bin/agentwatch-launch.sh"
