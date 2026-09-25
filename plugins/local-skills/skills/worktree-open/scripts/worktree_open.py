@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import quote
 from urllib.parse import urlparse
 
-DEFAULT_PORT = "8443"
+DEFAULT_PORT = "10000"
 LOCAL_FALLBACK = "http://127.0.0.1:8088"
 
 

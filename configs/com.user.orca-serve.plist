@@ -3,11 +3,16 @@
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>com.user.purplemux</string>
+  <string>com.user.orca-serve</string>
   <key>ProgramArguments</key>
   <array>
     <string>__WRAPPER_PATH__</string>
   </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>ORCA_SERVE_PORT</key>
+    <string>__ORCA_SERVE_PORT__</string>
+  </dict>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
@@ -15,8 +20,8 @@
   <key>ThrottleInterval</key>
   <integer>60</integer>
   <key>StandardOutPath</key>
-  <string>__HOME__/Library/Logs/purplemux.out.log</string>
+  <string>__HOME__/Library/Logs/orca-serve.out.log</string>
   <key>StandardErrorPath</key>
-  <string>__HOME__/Library/Logs/purplemux.err.log</string>
+  <string>__HOME__/Library/Logs/orca-serve.err.log</string>
 </dict>
 </plist>

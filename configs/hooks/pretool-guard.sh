@@ -111,23 +111,28 @@ if tool_name == 'Bash':
         'python', 'python3', 'rg', 'ruby', 'rsync', 'scp', 'sed', 'tail',
     }
 
+    # Only shell-in-shell expansion (`bash -c`, `eval`) is capped. Top-level
+    # segments are bounded by the command's own length, and a long heredoc body
+    # splits into many harmless segments, so counting those denied ordinary
+    # multi-line scripts. The large segment cap is a fail-closed backstop.
     pending_segments = command_segments(command)
     inspected_segments = 0
+    embedded_expansions = 0
     while pending_segments:
         segment = pending_segments.pop(0)
         inspected_segments += 1
-        if inspected_segments > 64:
-            deny('Blocked risky Bash command: nested shell command is too complex')
+        if inspected_segments > 20000:
+            deny('Blocked risky Bash command: command is too large to inspect')
 
         tokens = segment_tokens(segment)
         if not tokens:
             continue
 
-        pending_segments.extend(
-            nested
-            for embedded in embedded_shell_commands(tokens)
-            for nested in command_segments(embedded)
-        )
+        for embedded in embedded_shell_commands(tokens):
+            embedded_expansions += 1
+            if embedded_expansions > 64:
+                deny('Blocked risky Bash command: nested shell command is too complex')
+            pending_segments.extend(command_segments(embedded))
 
         # Inspect every suffix rather than only tokens[0]. Shell control words,
         # wrappers, and assignments can otherwise hide the guarded command.

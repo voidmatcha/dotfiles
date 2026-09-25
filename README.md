@@ -80,7 +80,7 @@ Health/status snapshot:
 | Language runtimes | [nvm], [Node.js] LTS, [Corepack], [pyenv], latest [Python] 3, [SDKMAN!], [OpenJDK] LTS, [Maven]. | [`scripts/dev.sh`](scripts/dev.sh) |
 | Shell and Git | [Zsh] plugins, [direnv], personal/work Git identities, SSH signing via [OpenSSH]. | [`scripts/shell.sh`](scripts/shell.sh), [`scripts/git.sh`](scripts/git.sh) |
 | Agent CLIs | [Claude Code], [Codex], [Hermes Agent]. | [`scripts/claude.sh`](scripts/claude.sh), [`scripts/codex.sh`](scripts/codex.sh), [`scripts/hermes.sh`](scripts/hermes.sh), [`scripts/dev.sh`](scripts/dev.sh) |
-| Private remote access | [Tailscale], [Tailscale SSH], [OpenSSH], [code-server], [purplemux]. [Tailscale Serve] remains opt-in. | [`scripts/tailscale.sh`](scripts/tailscale.sh), [`scripts/services.sh`](scripts/services.sh) |
+| Private remote access | [Tailscale], [Tailscale SSH], [OpenSSH], [code-server], [Orca] (`orca serve`). [Tailscale Serve] is on by default (tailnet only; opt out with `ENABLE_TAILSCALE_SERVE=0`). | [`scripts/tailscale.sh`](scripts/tailscale.sh), [`scripts/services.sh`](scripts/services.sh) |
 
 Run a focused installer when full setup is not needed:
 
@@ -125,11 +125,9 @@ with independently bounded parallel lanes. Neither mode broadens task scope.
 | Local skills | Repo-owned procedures for context pressure, handoff, verification, previews, cleanup, and provenance. | [`plugins/local-skills/skills`](plugins/local-skills/skills) |
 | [llmwiki](#llmwiki) | Work history from both harnesses compiled into one Obsidian vault. | [`scripts/llmwiki`](scripts/llmwiki), [`configs/llmwiki`](configs/llmwiki) |
 
-`ResumerBar`/`agent-resumer` and `cmux-deck` are machine-local runtime
-integrations, not components installed or configured by this repository. Do not
-commit their generated shims, sockets, state, LaunchAgents, or injected shell
-blocks here. The supported `cmux` references below mean the current cmux CLI and
-display backend, not the separate `cmux-deck` project.
+`ResumerBar`/`agent-resumer` is a machine-local runtime integration, not a
+component installed or configured by this repository. Do not commit its
+generated shims, sockets, state, LaunchAgents, or injected shell blocks here.
 
 ### llmwiki
 
@@ -140,7 +138,7 @@ and Codex write into and a human can edit.
 
 | Piece | What it does |
 | --- | --- |
-| `ingest` | Reads new claude-mem rows into an append-only event log. The live database is copied through SQLite's backup API first, never read while its WAL is active. |
+| `ingest` | Deterministically parses Claude Code's and Codex's own native session JSONL logs (`~/.claude/projects`, `~/.codex/sessions`) into an append-only event log — no LLM re-summarization, no external plugin. |
 | `compile` | Rewrites vault views from those events, but only between `GEN:` markers. Everything outside them is human-owned and never touched. |
 | `search`, `list-open`, `status` | An `rg` wrapper over the vault plus task queries. Deep cross-session search stays with `mem-search`; no embeddings, no vector store. |
 | `serve` | Read-only web view of the vault, refreshed without waiting for a compile. It binds `127.0.0.1`; reaching it from another machine needs `ENABLE_TAILSCALE_SERVE=1` at install time, which publishes it on the tailnet only. |
@@ -166,14 +164,14 @@ These are installed or enabled in addition to the repo local skills listed below
 | Implement from Figma. | [`figma-implement-design`](scripts/skills.sh) | Codex skill installed from a pinned upstream ref. |
 | See Claude session state. | [`claude-hud@claude-hud`](configs/claude-settings.json) | Shows a local Claude status HUD. |
 | Review security basics. | [`security-guidance`](configs/claude-settings.json) | Adds official security guidance. |
-| Capture session history for llmwiki. | [`claude-mem`](configs/claude-settings.json) | Supplies the Claude/Codex session rows that llmwiki imports into its event log and vault. |
-| Review Korean technical edits. | `techyunmun` + `korean-tech-humanizer` | Uses the gist-backed human review loop with local meaning-preserving editing and fidelity checks. |
+| Check and review Korean translations and rewrites. | `gyojeong` | Runs a deterministic meaning check, a local sentence-level review link, and verified revisions. |
 
-`scripts/claude.sh` installs and updates `ui-clone-skills@voidmatcha`, but the
-plugin stays disabled globally so its hooks and tool surface do not enter
-unrelated sessions. A repository that needs the workflow opts in with
-`"ui-clone-skills@voidmatcha": true` under `enabledPlugins` in its gitignored
-`.claude/settings.local.json`.
+`scripts/claude.sh` installs and updates `ui-clone-skills@voidmatcha`, and the
+plugin is enabled globally through `enabledPlugins` in `configs/claude-settings.json`.
+To keep its hooks and tool surface out of unrelated sessions, set that entry to
+`false`; `claude.sh` then disables it after every update, and a repository that
+needs the workflow opts in with `"ui-clone-skills@voidmatcha": true` under
+`enabledPlugins` in its gitignored `.claude/settings.local.json`.
 
 ## Local skills: why they exist
 
@@ -188,7 +186,6 @@ Local skills turn recurring session decisions into named, checkable procedures. 
 | Decide continue, compact, clear, or hand off. | [`context-check`](plugins/local-skills/skills/context-check/SKILL.md) | Reads context, cache, and handoff pressure before changing session state. |
 | Apply dotfiles changes to this machine. | [`dotfiles-sync`](plugins/local-skills/skills/dotfiles-sync/SKILL.md) | Judges the LLM tooling layer — plugin delivery, hook registration, skill pins, and which side wins when repo and machine diverge — then delegates every mutation to `update.sh`. |
 | Verify dotfiles before install or publish. | [`dotfiles-verify`](plugins/local-skills/skills/dotfiles-verify/SKILL.md) | Runs install, config, and plugin smoke checks for this repo. |
-| Transfer work to another session. | [`handover`](plugins/local-skills/skills/handover/SKILL.md) | Creates durable handoff artifacts and fail-closed ACK or READY checks. |
 | Debug a bug, regression, or flaky failure. | [`hypothesis-debugging`](plugins/local-skills/skills/hypothesis-debugging/SKILL.md) | Separates facts from assumptions and tracks falsifiable hypotheses. |
 | Mine local agent sessions for repeated feedback. | [`session-feedback-audit`](plugins/local-skills/skills/session-feedback-audit/SKILL.md) | Extracts recurring corrections and re-requests from local JSONL with extensible phrase pattern packs, then produces rules only from cross-file evidence. |
 | Curate the llmwiki vault by hand. | [`llmwiki-curate`](plugins/local-skills/skills/llmwiki-curate/SKILL.md) | Writes the two things the nightly job cannot: `## 실패한 시도` lessons judged one candidate at a time, and Library notes from material dropped in `raw/`. Collection, compile, and snapshot stay automatic and LLM-free. |
@@ -200,7 +197,7 @@ Local skills turn recurring session decisions into named, checkable procedures. 
 | Avoid wrong-surface data routing. | [`work-scope-guard`](plugins/local-skills/skills/work-scope-guard/SKILL.md) | Shows work and company scope reminders before sensitive data enters the wrong tool. |
 | Open worktrees in browser VS Code. | [`worktree-open`](plugins/local-skills/skills/worktree-open/SKILL.md) | Builds deterministic code-server links for one worktree or all worktrees. |
 
-`handover` owns context/session transfer. For a visible backend, use [`display-adapter-contract.md`](plugins/local-skills/skills/handover/references/display-adapter-contract.md) and [`purplemux-display.md`](plugins/local-skills/skills/handover/references/purplemux-display.md). `cmux` and `purplemux` stay display/control backends.
+Handing work to another agent, tab, or worktree goes through Orca's own `orca-cli` and `orchestration` skills, installed by `scripts/skills.sh`.
 
 `asset-improver` is retained under [`plugins/local-skills/quarantine/`](plugins/local-skills/quarantine/) for possible salvage, but it is not published as a skill. Its old workflow depends on skill names that are not portable across the installed runtimes, contains a machine-specific eval path, and can perform destructive Git recovery.
 
@@ -506,7 +503,7 @@ See [`company/README.md`](company/README.md) for overlay maintenance.
 [OpenAI Docs MCP]: https://developers.openai.com/mcp
 [OpenJDK]: https://openjdk.org/
 [OpenSSH]: https://www.openssh.com/
-[purplemux]: https://github.com/subicura/purplemux
+[Orca]: https://github.com/stablyai/orca
 [pyenv]: https://github.com/pyenv/pyenv
 [Python]: https://www.python.org/
 [rdt-cli]: https://github.com/jackwener/rdt-cli

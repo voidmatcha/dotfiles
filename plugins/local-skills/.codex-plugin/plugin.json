@@ -1,7 +1,7 @@
 {
   "name": "local-skills",
-  "version": "0.1.21",
-  "description": "Local skills bundle for dotfiles verification, usage audits, code-intel readiness, worktree code-server links, verified local preview servers, work-scope safety, context/cache pressure checks, source provenance, verified handover with optional cmux/purplemux display backends, and runaway agent-process cleanup.",
+  "version": "0.1.23",
+  "description": "Local skills bundle for dotfiles verification, usage audits, code-intel readiness, worktree code-server links, verified local preview servers, work-scope safety, context/cache pressure checks, source provenance, and runaway agent-process cleanup.",
   "author": {
     "name": "YONGJAE LEE",
     "url": "https://github.com/voidmatcha"
@@ -55,8 +55,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Local Skills",
-    "shortDescription": "Local dotfiles verification, worktree links, public research, local previews, audit, context-check, handover, and claim checks.",
-    "longDescription": "Repo-local skills for verifying this dotfiles setup, opening git worktrees in browser VS Code, serving generated static artifacts through verified private localhost/LAN/Tailscale preview URLs, auditing local agent usage, checking code-intel readiness, guarding work-scope boundaries, deciding context/cache handoffs, creating verified cross-session handovers, and using cmux or purplemux only as visible display/control backends when requested. Includes verify-output for evidence-first hallucination and claim checks.",
+    "shortDescription": "Local dotfiles verification, worktree links, public research, local previews, audit, context-check, and claim checks.",
+    "longDescription": "Repo-local skills for verifying this dotfiles setup, opening git worktrees in browser VS Code, serving generated static artifacts through verified private localhost/LAN/Tailscale preview URLs, auditing local agent usage, checking code-intel readiness, guarding work-scope boundaries, deciding context/cache handoffs. Includes verify-output for evidence-first hallucination and claim checks.",
     "developerName": "YONGJAE LEE",
     "category": "Developer Tools",
     "capabilities": [
@@ -71,7 +71,6 @@
       "Audit whether my local agents and skills are actually being used.",
       "Check codegraph and serena readiness for this repo.",
       "Check whether this agent session should continue, compact, clear, or hand over.",
-      "Use handover to coordinate a long-running Claude/Codex loop in a visible backend safely.",
       "Hand over this task to fresh Codex and Claude tabs, verify ACK/READY, then close this tab.",
       "Research this public topic with agent-reach and cite the checked sources.",
       "Use hypothesis-debugging to investigate this flaky failure with candidate causes and falsifiable tests.",

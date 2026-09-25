@@ -77,7 +77,15 @@ else
   if $DRY_RUN; then
     info "[dry-run] Skipping SDKMAN install"
   else
-    curl -s "https://get.sdkman.io" | bash
+    # Download-then-run, never curl-pipe-bash (pretool-guard denies it, and a
+    # truncated download must not execute half a script).
+    sdkman_installer="$(mktemp)"
+    if curl -fsSL "https://get.sdkman.io" -o "$sdkman_installer" && bash "$sdkman_installer"; then
+      info "Installed SDKMAN"
+    else
+      warn "SDKMAN install failed — install manually: https://sdkman.io/install"
+    fi
+    rm -f "$sdkman_installer"
   fi
 fi
 
@@ -108,7 +116,13 @@ else
   if $DRY_RUN; then
     info "[dry-run] Skipping pyenv install"
   else
-    curl https://pyenv.run | bash
+    pyenv_installer="$(mktemp)"
+    if curl -fsSL https://pyenv.run -o "$pyenv_installer" && bash "$pyenv_installer"; then
+      info "Installed pyenv"
+    else
+      warn "pyenv install failed — install manually: https://github.com/pyenv/pyenv-installer"
+    fi
+    rm -f "$pyenv_installer"
   fi
 fi
 
@@ -224,7 +238,7 @@ fi
 
 # ── agent statusline helpers ──
 # Claude's statusLine is command-based, so a small wrapper can prepend the
-# current cmux/tmux/session label while delegating to the existing HUD.
+# current session label while delegating to the existing HUD.
 # Codex status_line is config.toml-based; omit thread-title to avoid UUID fallback in HUD.
 if [ -x "$DOTFILES_DIR/scripts/statusline.sh" ]; then
   bash "$DOTFILES_DIR/scripts/statusline.sh"

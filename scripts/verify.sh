@@ -287,7 +287,7 @@ assert claude['name'] == 'local-skills'
 assert claude.get('skills') == './skills/'
 assert codex['name'] == 'local-skills'
 assert codex.get('skills') == './skills/'
-for skill in ['dotfiles-verify', 'context-check', 'handover']:
+for skill in ['dotfiles-verify', 'context-check', 'worktree-open']:
     assert Path('plugins/local-skills/skills', skill, 'SKILL.md').exists()
 print('validated local-skills plugin manifests')
 PY

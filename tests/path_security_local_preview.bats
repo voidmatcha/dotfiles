@@ -13,8 +13,6 @@ setup() {
   PREVIEW_PID=""
   UNRELATED_PID=""
 
-  # Homebrew installs tmux outside this path on macOS. Keeping tmux out of PATH
-  # exercises the PID-file lifecycle deterministically.
   export PATH="/usr/bin:/bin"
   export HOME="$TEST_HOME"
   export LOCAL_PREVIEW_STATE_DIR="$TEST_STATE_DIR"
@@ -155,67 +153,92 @@ PY
   PREVIEW_PID=""
 }
 
-@test "tmux-mode output exposes only the ownership-verified stop helper" {
-  port="$(free_port)"
-  fakebin="$TMPDIR_TEST/tmux-bin"
-  tmux_state="$TMPDIR_TEST/tmux-state"
-  mkdir -p "$fakebin" "$tmux_state"
-  cat > "$fakebin/tmux" <<'SH'
-#!/bin/bash
-set -euo pipefail
-
-session_file() {
-  printf '%s/%s' "$TMUX_TEST_STATE" "$1"
+write_legacy_tmux_state() {
+  local port="$1"
+  mkdir -p "$TEST_STATE_DIR"
+  python3 - "$TEST_STATE_DIR/local-preview-$port.json" "$port" "$TEST_SITE" <<'PY'
+import json
+import sys
+path, port, root = sys.argv[1:]
+with open(path, "w", encoding="utf-8") as handle:
+    json.dump({
+        "schema_version": 2,
+        "port": int(port),
+        "root": root,
+        "target": root,
+        "target_type": "directory",
+        "url_path": "/",
+        "process_mode": "tmux",
+        "bind_addr": "127.0.0.1",
+        "tailscale_serve_enabled": False,
+        "tailscale_serve_base_url": "",
+        "process_pid": 0,
+        "process_started_at": "1790070783:44727",
+    }, handle)
+PY
 }
 
-case "${1:-}" in
-  new-session)
-    session="$4"
-    runner="$5"
-    nohup "$runner" >/dev/null 2>&1 &
-    pid=$!
-    printf 'fixture:%s\n' "$pid" > "$(session_file "$session")"
-    ;;
-  has-session)
-    session="$3"
-    file="$(session_file "$session")"
-    [ -f "$file" ] || exit 1
-    pid="$(cut -d: -f2 "$file")"
-    kill -0 "$pid" 2>/dev/null
-    ;;
-  display-message)
-    session="$4"
-    file="$(session_file "$session")"
-    [ -f "$file" ] || exit 1
-    cat "$file"
-    ;;
-  kill-session)
-    session="$3"
-    file="$(session_file "$session")"
-    [ -f "$file" ] || exit 1
-    pid="$(cut -d: -f2 "$file")"
-    kill "$pid" 2>/dev/null || true
-    rm -f "$file"
-    ;;
-  *)
-    exit 2
-    ;;
-esac
-SH
+@test "preview server runs detached in its own session and never needs tmux" {
+  port="$(free_port)"
+  fakebin="$TMPDIR_TEST/tmux-bin"
+  mkdir -p "$fakebin"
+  printf '#!/bin/sh\necho tmux-called >> "%s/tmux-calls"\nexit 1\n' "$TMPDIR_TEST" > "$fakebin/tmux"
   chmod +x "$fakebin/tmux"
 
-  run env PATH="$fakebin:$PATH" TMUX_TEST_STATE="$tmux_state" \
-    "$PREVIEW_SCRIPT" start --path "$TEST_SITE" --port "$port"
-
+  run env PATH="$fakebin:$PATH" "$PREVIEW_SCRIPT" start --path "$TEST_SITE" --port "$port"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"PROCESS_MODE=tmux"* ]]
-  [[ "$output" == *"STOP_COMMAND=$PREVIEW_SCRIPT stop --port $port"* ]]
-  [[ "$output" != *"STOP_COMMAND=tmux kill-session"* ]]
+  [[ "$output" == *"PROCESS_MODE=pid"* ]]
+  [ ! -e "$TMPDIR_TEST/tmux-calls" ]
+  PREVIEW_PID="$(cat "$TEST_STATE_DIR/local-preview-$port.pid")"
 
-  run env PATH="$fakebin:$PATH" TMUX_TEST_STATE="$tmux_state" \
-    "$PREVIEW_SCRIPT" stop --port "$port"
+  [ "$(ps -o pgid= -p "$PREVIEW_PID" | tr -d ' ')" = "$PREVIEW_PID" ]
+  [ "$(ps -o pgid= -p "$PREVIEW_PID" | tr -d ' ')" != "$(ps -o pgid= -p $$ | tr -d ' ')" ]
+
+  run "$PREVIEW_SCRIPT" stop --port "$port"
   [ "$status" -eq 0 ]
   [[ "$output" == *"STOPPED=1"* ]]
+  PREVIEW_PID=""
+}
+
+@test "stale legacy tmux-mode state is cleaned when its port is closed" {
+  port="$(free_port)"
+  write_legacy_tmux_state "$port"
+
+  run "$PREVIEW_SCRIPT" status --port "$port"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"STATUS=stopped"* ]]
+
+  run "$PREVIEW_SCRIPT" start --path "$TEST_SITE" --port "$port"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PORT=$port"* ]]
+  [[ "$output" == *"PROCESS_MODE=pid"* ]]
+  PREVIEW_PID="$(cat "$TEST_STATE_DIR/local-preview-$port.pid")"
+
+  run "$PREVIEW_SCRIPT" stop --port "$port"
+  [ "$status" -eq 0 ]
+  PREVIEW_PID=""
+}
+
+@test "legacy tmux-mode state with a live listener is refused and preserved" {
+  port="$(free_port)"
+  python3 -m http.server -b 127.0.0.1 -d "$TEST_SITE" "$port" >/dev/null 2>&1 &
+  UNRELATED_PID="$!"
+  for _ in $(seq 1 50); do
+    /usr/bin/curl -fsS "http://127.0.0.1:$port/" >/dev/null 2>&1 && break
+    sleep 0.1
+  done
+  write_legacy_tmux_state "$port"
+
+  run "$PREVIEW_SCRIPT" status --port "$port"
+  [[ "$output" == *"STATUS=error"* ]]
+
+  run "$PREVIEW_SCRIPT" stop --port "$port"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"STOPPED=0"* ]]
+  [[ "$output" == *"legacy tmux-mode preview is still listening"* ]]
+  [ -f "$TEST_STATE_DIR/local-preview-$port.json" ]
+  run kill -0 "$UNRELATED_PID"
+  [ "$status" -eq 0 ]
 }
 
 @test "reported stop command is absolute, quoted, and runnable from another cwd" {

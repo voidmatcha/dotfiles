@@ -73,7 +73,7 @@ test -f "$DOTFILES_DIR/scripts/agent_reap.py"
   duplicates.
 - Agent main processes (claude/codex/omc) are never candidates.
 - The script's own session subtree is never a candidate, but sibling agent
-  sessions under the same multiplexer (cmux) are still scanned.
+  sessions under the same terminal app are still scanned.
 - A browser launched by the user is never a candidate. Agent browsers are
   identified by their throwaway temp profile (`agent-browser-chrome-<uuid>`)
   or launcher binary, never by "is Chrome" — a real browsing session has

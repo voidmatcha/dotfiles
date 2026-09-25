@@ -66,8 +66,7 @@ not the name. This index is for the judgment-call ones that are easy to forget:
 | CodeGraph or Serena config/index looks stale | `code-intel-doctor` |
 | Decide whether overlapping agent surfaces should be pruned | `agent-usage-audit` |
 | Mine repeated corrections from local session JSONL | `session-feedback-audit` |
-| Translation, post-edit, or rewrite that needs a human review link | `techyunmun` |
-| Korean technical editing, terminology decisions, and fidelity checks | `korean-tech-humanizer` (repo `~/Documents/techyunmun`) |
+| Check or review an English-to-Korean translation or a Korean rewrite | `gyojeong` (repo `~/Documents/gyojeong`) |
 | Verify this dotfiles repo before install | `dotfiles-verify` |
 | Decide continue / compact / clear / hand off | `context-check` |
-| Hand work to a fresh Claude/Codex session | `handover` |
+| Hand work to a fresh Claude/Codex session | `orca-cli` (Orca handoff) |

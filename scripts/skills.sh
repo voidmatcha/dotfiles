@@ -17,6 +17,9 @@ MATT_POCOCK_SKILLS_REF="${MATT_POCOCK_SKILLS_REF:-2bf70051928429983de3b5718d2771
 GRILL_ME_SKILL_URL="https://raw.githubusercontent.com/mattpocock/skills/${MATT_POCOCK_SKILLS_REF}/skills/productivity/grill-me/SKILL.md"
 OPENAI_SKILLS_REF="${OPENAI_SKILLS_REF:-a8924c2a35cfa290458852c4fad17c9133054c2e}"
 FIGMA_IMPLEMENT_DESIGN_SKILL_URL="https://raw.githubusercontent.com/openai/skills/${OPENAI_SKILLS_REF}/skills/.curated/figma-implement-design/SKILL.md"
+ORCA_SKILLS_REF="${ORCA_SKILLS_REF:-f5d2ce5de7acc57a5fbabd95d9f7c26e9dfb8833}"
+ORCA_SKILLS=(orca-cli orchestration computer-use)
+AGENTS_SKILLS_DIR="$HOME/.agents/skills"
 RETIRED_WORKFLOW_SKILLS=(
   autopilot
   ralplan
@@ -25,6 +28,7 @@ RETIRED_WORKFLOW_SKILLS=(
   asset-improver
   cmux-doctor
   cmux-handoff-runner
+  cmux
   purplemux-bridge
 )
 RETIRED_LOCKED_SKILL_SOURCES=(
@@ -278,13 +282,44 @@ install_upstream_skill_from_url() {
   info "Installed upstream $tool_name skill: $skill_name -> $dest"
 }
 
+# Orca's skills live once in the shared ~/.agents/skills root, which Codex reads
+# directly; Claude reaches them through a relative symlink in ~/.claude/skills.
+install_shared_orca_skills() {
+  local name
+  for name in "${ORCA_SKILLS[@]}"; do
+    install_upstream_skill_from_url "shared" "$AGENTS_SKILLS_DIR" "$name" \
+      "https://raw.githubusercontent.com/stablyai/orca/${ORCA_SKILLS_REF}/skills/${name}/SKILL.md" || true
+  done
+}
+
+link_claude_orca_skills() {
+  local name link
+  for name in "${ORCA_SKILLS[@]}"; do
+    link="$HOME/.claude/skills/$name"
+    [ -f "$AGENTS_SKILLS_DIR/$name/SKILL.md" ] || continue
+    if [ -e "$link" ] && [ ! -L "$link" ]; then
+      warn "keeping existing Claude skill directory $link (not linking shared Orca skill)"
+      continue
+    fi
+    if $DRY_RUN; then
+      info "[dry-run] link Claude skill $link -> ../../.agents/skills/$name"
+      continue
+    fi
+    ensure_dir "$HOME/.claude/skills"
+    ln -sfn "../../.agents/skills/$name" "$link"
+  done
+}
+
 install_claude_upstream_skills() {
   install_upstream_skill_from_url "Claude" "$HOME/.claude/skills" "grill-me" "$GRILL_ME_SKILL_URL"
+  install_shared_orca_skills
+  link_claude_orca_skills
 }
 
 install_codex_upstream_skills() {
   install_upstream_skill_from_url "Codex" "$CODEX_CONFIG_DIR/skills" "grill-me" "$GRILL_ME_SKILL_URL"
   install_upstream_skill_from_url "Codex" "$CODEX_CONFIG_DIR/skills" "figma-implement-design" "$FIGMA_IMPLEMENT_DESIGN_SKILL_URL"
+  install_shared_orca_skills
 }
 
 install_codex_local_skills() {

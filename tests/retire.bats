@@ -240,7 +240,8 @@ SH
   grep -q 'headroom-ai' "$script"
   ! grep -Eq 'RETIRED_BREW_(FORMULAE|CASKS)=.*postgresql' "$script"
   ! grep -q 'brew uninstall.*postgresql' "$script"
-  ! grep -q 'brew uninstall.*mosh' "$script"
+  ! grep -Eq '"bats-core"' "$script"
+  ! grep -Eq '"code-server"' "$script"
 }
 
 @test "brew setup retires conflicts before applying the current Brewfile" {

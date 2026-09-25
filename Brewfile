@@ -24,8 +24,6 @@ brew "zoxide"                   # smarter cd with directory learning
 brew "rtk"                      # CLI proxy for 60-90% LLM token savings
 brew "mkcert"
 brew "whisper-cpp"
-brew "tmux"                     # terminal multiplexer
-brew "mosh"                     # mobile shell — resilient UDP terminal sessions over SSH (survives roaming/disconnects)
 brew "vercel-cli"               # Vercel deployment CLI
 brew "postgresql@18"            # PostgreSQL database (pinned major; keg-only — link/PATH as needed)
 brew "mole"
@@ -34,11 +32,25 @@ brew "shellcheck"               # shell lint used by local and CI verification
 brew "gitleaks" # secret scanner for dotfiles pre-push checks
 brew "lefthook"                 # git hooks manager; install.sh activates the pre-push gate
 brew "pipx"                     # isolated Python CLI installer (used for twitter-cli, rdt-cli)
-brew "oven-sh/bun/bun"          # Bun JS runtime — required by claude-mem@thedotmack hooks (scripts/bun-runner.js)
+brew "oven-sh/bun/bun"          # Bun JS runtime — general-purpose JS runtime
 brew "yt-dlp"                   # YouTube/Bilibili/1800+ sites — metadata + subtitle extraction
 brew "code-server"              # VS Code in browser (auto-launched via LaunchAgent)
 brew "docker"                   # docker CLI only (no Docker Desktop). Pair with Rancher Desktop or similar engine on hosts with licensing restrictions.
 brew "mas"                      # Mac App Store CLI
+brew "ast-grep"                 # structural code search/rewrite
+brew "awscli"                   # AWS CLI
+brew "colima"                   # container runtime for the docker CLI (no Docker Desktop)
+brew "docker-compose"           # compose plugin for the docker CLI
+brew "dssim"                    # image similarity metric (visual diffing)
+brew "git-lfs"                  # Git Large File Storage
+brew "go"                       # Go toolchain
+brew "imagemagick"              # image conversion/manipulation
+brew "poppler"                  # PDF tools (pdftotext, pdftoppm)
+brew "python@3.12"              # Homebrew Python 3.12 (pyenv manages project Pythons)
+brew "rust"                     # Rust toolchain
+brew "subversion"               # svn client
+brew "terminal-notifier"        # macOS notifications from the shell
+brew "vhs"                      # scripted terminal recordings
 
 
 # ── GUI apps (Cask) ──
@@ -57,8 +69,9 @@ cask "cursor"
 cask "agentsview"                # local-first Claude/Codex session browser + usage analytics
 cask "zoom"
 cask "keka"                     # file archiver
-cask "cmux"                     # Ghostty-based terminal for AI coding agents
 cask "tailscale-app"            # private mesh VPN for remote access (cask renamed from "tailscale" in 2025)
+cask "gemini"                   # Gemini desktop app
+cask "microsoft-edge"
 
 # ── VS Code extensions ──
 vscode "alefragnani.bookmarks"

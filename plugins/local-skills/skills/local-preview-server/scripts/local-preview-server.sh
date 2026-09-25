@@ -23,8 +23,11 @@ Usage:
   local-preview-server.sh stop --port PORT
 
 Serves a local file or static directory through a verified private browser URL.
-Default exposure is localhost-only. Use --tailscale-serve for tailnet access;
-use --lan/--bind 0.0.0.0 only when LAN exposure is explicitly intended.
+Default is tailnet-first: when Tailscale is connected the preview is also served
+through tailscale serve and the tailnet URL is preferred; otherwise it stays
+localhost-only. --tailscale-serve makes tailnet mandatory (fail closed),
+--no-tailscale-serve or LOCAL_PREVIEW_TAILSCALE_SERVE=0 forces localhost-only.
+Use --lan/--bind 0.0.0.0 only when LAN exposure is explicitly intended.
 USAGE
 }
 
@@ -182,11 +185,6 @@ for family, socktype, proto, _, sockaddr in addresses:
         sock.close()
 raise SystemExit(1)
 PY
-}
-
-has_tmux_session() {
-  local session="$1"
-  command_exists tmux && tmux has-session -t "$session" >/dev/null 2>&1
 }
 
 load_state_if_present() {
@@ -360,27 +358,10 @@ process_start_signature() {
   ps -p "$pid" -o lstart= 2>/dev/null | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'
 }
 
-tmux_session_identity() {
-  local session="$1"
-  tmux display-message -p -t "$session" '#{session_created}:#{pane_pid}' 2>/dev/null
-}
-
-tmux_session_matches() {
-  local session="$1" expected_identity="$2" actual_identity
-  [ -n "$expected_identity" ] || return 1
-  actual_identity="$(tmux_session_identity "$session")"
-  [ -n "$actual_identity" ] && [ "$actual_identity" = "$expected_identity" ]
-}
-
 recorded_process_matches() {
-  local port="$1" mode="$2" session="$3" root="$4" bind_addr="$5" process_pid="$6" process_started_at="$7"
-  if [ "$mode" = "tmux" ]; then
-    command_exists tmux && has_tmux_session "$session" && \
-      tmux_session_matches "$session" "$process_started_at"
-  else
-    pid_matches_server "$process_pid" "$port" "$root" "$bind_addr" \
-      "$process_pid" "$process_started_at"
-  fi
+  local port="$1" root="$2" bind_addr="$3" process_pid="$4" process_started_at="$5"
+  pid_matches_server "$process_pid" "$port" "$root" "$bind_addr" \
+    "$process_pid" "$process_started_at"
 }
 
 atomic_write_stdin() {
@@ -528,11 +509,10 @@ PY
 }
 
 stop_port_quiet() {
-  local port="$1" session pidfile pid state_had_tailscale="0" state_loaded="0" state
+  local port="$1" pidfile pid state_had_tailscale="0" state_loaded="0" state
   local attempts=0
   STOP_ERROR=""
   STOPPED_RESULT="0"
-  session="$(session_name "$port")"
   pidfile="$(pid_file "$port")"
   state="$(state_file "$port")"
 
@@ -555,7 +535,7 @@ stop_port_quiet() {
   state_had_tailscale="${TAILSCALE_SERVE_ENABLED:-0}"
 
   if [ "$state_loaded" = "0" ]; then
-    if [ -e "$pidfile" ] || [ -L "$pidfile" ] || has_tmux_session "$session"; then
+    if [ -e "$pidfile" ] || [ -L "$pidfile" ]; then
       STOP_ERROR="process evidence exists without trusted preview state; evidence was preserved"
       return 1
     fi
@@ -564,19 +544,11 @@ stop_port_quiet() {
   fi
 
   if [ "$PROCESS_MODE" = "tmux" ]; then
-    if ! command_exists tmux; then
-      STOP_ERROR="tmux preview ownership cannot be verified because tmux is unavailable"
+    # Legacy state from the removed tmux mode records no PID, so ownership of a
+    # live listener cannot be proven. Only a closed port is safe to clean up.
+    if port_accepts_local_connection "$port" "$BIND_ADDR"; then
+      STOP_ERROR="legacy tmux-mode preview is still listening; stop it manually, then retry"
       return 1
-    fi
-    if has_tmux_session "$session"; then
-      if ! tmux_session_matches "$session" "$STATE_PROCESS_STARTED_AT"; then
-        STOP_ERROR="tmux session identity no longer matches recorded preview state"
-        return 1
-      fi
-      if ! tmux kill-session -t "$session" >/dev/null 2>&1 || has_tmux_session "$session"; then
-        STOP_ERROR="owned tmux preview could not be stopped"
-        return 1
-      fi
     fi
   else
     pid="$STATE_PROCESS_PID"
@@ -821,7 +793,7 @@ emit_common() {
 
   # Always route users through the helper so stop_port_quiet can prove the
   # recorded process/session identity before terminating anything. Exposing a
-  # raw tmux command would let a later same-name session bypass that check.
+  # raw kill command would let a reused PID bypass that check.
   printf -v stop_command '%q stop --port %q' "$SCRIPT_PATH" "$port"
 
   kv STATUS "$status"
@@ -845,7 +817,7 @@ emit_common() {
 }
 
 start_server() {
-  local target_path="" requested_port="" clear_tailscale_conflict="0" bind_addr="$DEFAULT_BIND_ADDR" tailscale_serve="${LOCAL_PREVIEW_TAILSCALE_SERVE:-0}"
+  local target_path="" requested_port="" clear_tailscale_conflict="0" bind_addr="$DEFAULT_BIND_ADDR" tailscale_serve="${LOCAL_PREVIEW_TAILSCALE_SERVE:-auto}"
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --path)
@@ -894,7 +866,12 @@ start_server() {
   command_exists python3 || fail "python3 is required"
   command_exists curl || fail "curl is required for verification"
   bind_addr_valid "$bind_addr" || fail "bind address is invalid or unavailable: $bind_addr"
+  case "$tailscale_serve" in
+    0|1|auto) ;;
+    *) fail "LOCAL_PREVIEW_TAILSCALE_SERVE must be 0, 1, or auto" ;;
+  esac
 
+  local ts_auto="0"
   local target root target_type url_path port session log run mode encoded_name port_note tailscale_enabled tailscale_base_url tailnet_host spawned_pid="" spawned_started_at=""
   local candidate mapping_status
   tailscale_enabled="0"
@@ -967,48 +944,32 @@ RUNNER
     fail "could not write secure runner file"
   fi
 
-  if command_exists tmux; then
-    if ! tmux new-session -d -s "$session" "$run"; then
-      rm -f "$run"
-      [ "$target_type" != "file" ] || cleanup_private_file_root "$port" "$root" || true
-      fail "could not start preview tmux session"
-    fi
-    mode="tmux"
-    spawned_started_at="$(tmux_session_identity "$session")"
-    if [ -z "$spawned_started_at" ]; then
-      tmux kill-session -t "$session" >/dev/null 2>&1 || true
-      rm -f "$run"
-      [ "$target_type" != "file" ] || cleanup_private_file_root "$port" "$root" || true
-      fail "could not record preview tmux session identity"
-    fi
-  else
-    nohup "$run" >/dev/null 2>&1 &
-    spawned_pid="$!"
-    if ! printf '%s\n' "$spawned_pid" | atomic_write_stdin "$(pid_file "$port")" 600; then
-      kill "$spawned_pid" >/dev/null 2>&1 || true
-      rm -f "$run"
-      [ "$target_type" != "file" ] || cleanup_private_file_root "$port" "$root" || true
-      fail "could not write secure pid file"
-    fi
-    spawned_started_at="$(process_start_signature "$spawned_pid")"
-    if [ -z "$spawned_started_at" ]; then
-      kill "$spawned_pid" >/dev/null 2>&1 || true
-      rm -f "$(pid_file "$port")" "$run"
-      [ "$target_type" != "file" ] || cleanup_private_file_root "$port" "$root" || true
-      fail "could not record preview process identity"
-    fi
-    mode="pid"
+  # A new session detaches the server from the caller's process group and
+  # terminal, so it outlives the agent shell that started it. setsid+execv keep
+  # the same PID through the runner's final exec into http.server.
+  nohup python3 -c 'import os, sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])' \
+    "$run" </dev/null >/dev/null 2>&1 &
+  spawned_pid="$!"
+  if ! printf '%s\n' "$spawned_pid" | atomic_write_stdin "$(pid_file "$port")" 600; then
+    kill "$spawned_pid" >/dev/null 2>&1 || true
+    rm -f "$run"
+    [ "$target_type" != "file" ] || cleanup_private_file_root "$port" "$root" || true
+    fail "could not write secure pid file"
   fi
+  spawned_started_at="$(process_start_signature "$spawned_pid")"
+  if [ -z "$spawned_started_at" ]; then
+    kill "$spawned_pid" >/dev/null 2>&1 || true
+    rm -f "$(pid_file "$port")" "$run"
+    [ "$target_type" != "file" ] || cleanup_private_file_root "$port" "$root" || true
+    fail "could not record preview process identity"
+  fi
+  mode="pid"
 
   # Persist the exact root/bind/process identity before network verification so
   # every later cleanup path can prove it owns the process it is about to stop.
   if ! write_state "$port" "$root" "$target" "$target_type" "$url_path" "$mode" "$bind_addr" "0" "" \
       "${spawned_pid:-0}" "$spawned_started_at"; then
-    if [ "$mode" = "tmux" ]; then
-      tmux kill-session -t "$session" >/dev/null 2>&1 || true
-    elif [ -n "$spawned_pid" ]; then
-      kill "$spawned_pid" >/dev/null 2>&1 || true
-    fi
+    kill "$spawned_pid" >/dev/null 2>&1 || true
     rm -f "$(pid_file "$port")" "$run"
     [ "$target_type" != "file" ] || cleanup_private_file_root "$port" "$root" || true
     fail "could not write secure state file"
@@ -1025,7 +986,7 @@ RUNNER
     kv LOG "$log"
     exit 1
   fi
-  if ! recorded_process_matches "$port" "$mode" "$session" "$root" "$bind_addr" \
+  if ! recorded_process_matches "$port" "$root" "$bind_addr" \
       "${spawned_pid:-0}" "$spawned_started_at"; then
     stop_port_quiet "$port" || true
     fail "spawned preview identity did not survive local URL verification"
@@ -1035,6 +996,16 @@ RUNNER
     if ! clear_owned_tailscale_serve_for_port "$port"; then
       stop_port_quiet "$port" || true
       fail "existing tailscale serve mapping is foreign or could not be verified/cleared"
+    fi
+  fi
+
+  if [ "$tailscale_serve" = "auto" ]; then
+    tailscale_serve="0"
+    if command_exists tailscale \
+        && [ -n "$(detect_tailnet_host 2>/dev/null || true)" ] \
+        && [ "$(tailscale_mapping_status "$port")" = "absent" ]; then
+      tailscale_serve="1"
+      ts_auto="1"
     fi
   fi
 
@@ -1066,23 +1037,34 @@ RUNNER
       fail "could not persist tailscale cleanup intent"
     fi
     if ! tailscale serve --bg --http="$port" --set-path=/ "http://127.0.0.1:${port}" >/dev/null 2>&1; then
-      stop_port_quiet "$port" || true
-      fail "tailscale serve failed for port $port"
-    fi
-    mapping_status="$(tailscale_mapping_status "$port")"
-    if [ "$mapping_status" != "owned" ]; then
-      stop_port_quiet "$port" || true
-      fail "tailscale serve did not establish the exact owned mapping ($mapping_status)"
-    fi
-    if ! verify_url_once "${tailscale_base_url%/}${url_path}"; then
-      stop_port_quiet "$port" || true
-      fail "tailscale serve URL did not verify"
+      if [ "$ts_auto" != "1" ]; then
+        stop_port_quiet "$port" || true
+        fail "tailscale serve failed for port $port"
+      fi
+      # Tailnet-first is best effort: keep the verified localhost preview.
+      tailscale_enabled="0"
+      tailscale_base_url=""
+      if ! write_state "$port" "$root" "$target" "$target_type" "$url_path" "$mode" "$bind_addr" \
+          "0" "" "${spawned_pid:-0}" "$spawned_started_at"; then
+        stop_port_quiet "$port" || true
+        fail "could not persist localhost fallback state"
+      fi
+    else
+      mapping_status="$(tailscale_mapping_status "$port")"
+      if [ "$mapping_status" != "owned" ]; then
+        stop_port_quiet "$port" || true
+        fail "tailscale serve did not establish the exact owned mapping ($mapping_status)"
+      fi
+      if ! verify_url_once "${tailscale_base_url%/}${url_path}"; then
+        stop_port_quiet "$port" || true
+        fail "tailscale serve URL did not verify"
+      fi
     fi
   fi
 
   BIND_ADDR="$bind_addr"
   TAILSCALE_SERVE_BASE_URL="$tailscale_base_url"
-  if ! recorded_process_matches "$port" "$mode" "$session" "$root" "$bind_addr" \
+  if ! recorded_process_matches "$port" "$root" "$bind_addr" \
       "${spawned_pid:-0}" "$spawned_started_at"; then
     stop_port_quiet "$port" || true
     fail "spawned preview identity changed before startup completed"
@@ -1147,10 +1129,10 @@ status_server() {
   status="stopped"
   [ "$state_untrusted" = "0" ] || status="error"
 
-  if [ "$state_loaded" = "1" ] && [ "$PROCESS_MODE" = "tmux" ] && has_tmux_session "$session" && \
-      tmux_session_matches "$session" "$STATE_PROCESS_STARTED_AT"; then
-    status="ok"
-    mode="tmux"
+  if [ "$state_loaded" = "1" ] && [ "$PROCESS_MODE" = "tmux" ]; then
+    if port_accepts_local_connection "$port" "$BIND_ADDR"; then
+      status="error"
+    fi
   else
     pid="$STATE_PROCESS_PID"
     if [ "$state_loaded" = "1" ] && [ "$PROCESS_MODE" = "pid" ] && [ -n "$ROOT" ] && \

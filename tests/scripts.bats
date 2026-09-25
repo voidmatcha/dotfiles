@@ -69,143 +69,6 @@ run_from_dir() {
   grep -q 'openssl rand -hex 12' "$REPO_ROOT/scripts/services.sh"
 }
 
-@test "purplemux docs do not claim an app-level tailnet filter" {
-  run grep -R -F 'networkAccess: "tailscale"' \
-    "$REPO_ROOT/README.md" \
-    "$REPO_ROOT/scripts/services.sh" \
-    "$REPO_ROOT/scripts/purplemux-launch.sh"
-  [ "$status" -eq 1 ]
-}
-
-@test "purplemux launcher comments match Tailscale Serve setup" {
-  run grep -F 'localhost:8022 by default' "$REPO_ROOT/scripts/purplemux-launch.sh"
-  [ "$status" -eq 1 ]
-
-  run grep -F 'tailscale serve --bg 8022' "$REPO_ROOT/scripts/purplemux-launch.sh"
-  [ "$status" -eq 1 ]
-
-  grep -q -- '--https=443 --set-path=/ http://localhost:8022' "$REPO_ROOT/scripts/purplemux-launch.sh"
-}
-
-@test "purplemux launcher bypasses launchd login-shell PATH probe" {
-  home="$TMPDIR_TEST/purplemux-home"
-  nvm_bin="$home/.nvm/versions/node/v1.0.0/bin"
-  mkdir -p "$nvm_bin"
-  cat > "$nvm_bin/purplemux" <<'SH'
-#!/bin/sh
-hook="$HOME/.local/share/dotfiles/purplemux-launch-hook.cjs"
-case "${NODE_OPTIONS:-}" in
-  *"--require=$hook"*) ;;
-  *)
-    printf 'missing purplemux launch hook in NODE_OPTIONS: %s\n' "${NODE_OPTIONS:-}" >&2
-    exit 42
-    ;;
-esac
-[ -f "$hook" ] || { printf 'missing hook file: %s\n' "$hook" >&2; exit 43; }
-grep -q 'child_process' "$hook" || exit 44
-grep -Fq 'echo -n "$PATH"' "$hook" || exit 45
-printf 'purplemux hook configured\n'
-SH
-  chmod +x "$nvm_bin/purplemux"
-
-  run env -i HOME="$home" PATH="/usr/bin:/bin" bash "$REPO_ROOT/scripts/purplemux-launch.sh"
-
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"purplemux hook configured"* ]]
-}
-
-@test "purplemux launcher stabilizes git execFile preflight under launchd PATH" {
-  home="$TMPDIR_TEST/purplemux-home"
-  nvm_bin="$home/.nvm/versions/node/v1.0.0/bin"
-  bad_bin="$TMPDIR_TEST/bad-bin"
-  good_bin="$TMPDIR_TEST/good-bin"
-  node_bin="$(command -v node)"
-  mkdir -p "$nvm_bin" "$bad_bin" "$good_bin"
-  cat > "$bad_bin/git" <<'SH'
-#!/bin/sh
-printf 'bad git should not run\n' >&2
-exit 42
-SH
-  cat > "$good_bin/git" <<'SH'
-#!/bin/sh
-printf 'resolved git args: %s\n' "$*"
-SH
-  cat > "$nvm_bin/purplemux" <<SH
-#!/bin/sh
-hook="\$HOME/.local/share/dotfiles/purplemux-launch-hook.cjs"
-PATH="$bad_bin:/usr/bin:/bin" "$node_bin" - <<'NODE'
-const childProcess = require('child_process');
-function runGit(args) {
-  return new Promise((resolve, reject) => {
-    childProcess.execFile('git', args, (error, stdout, stderr) => {
-      if (error) {
-        error.output = String(stderr || error.message);
-        reject(error);
-        return;
-      }
-      resolve(stdout);
-    });
-  });
-}
-(async () => {
-  process.stdout.write(await runGit(['--version']));
-  process.stdout.write(await runGit(['status', '--short']));
-})().catch((error) => {
-  if (error) {
-    process.stderr.write(String(error.output || error.message));
-    process.exit(error.code || 1);
-  }
-});
-NODE
-SH
-  chmod +x "$bad_bin/git" "$good_bin/git" "$nvm_bin/purplemux"
-
-  run env -i HOME="$home" PATH="/usr/bin:/bin" PURPLEMUX_GIT_PATH="$good_bin/git" PURPLEMUX_GIT_VERSION="git version 9.9.9" \
-    bash "$REPO_ROOT/scripts/purplemux-launch.sh"
-
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"git version 9.9.9"* ]]
-  [[ "$output" == *"resolved git args: status --short"* ]]
-  [[ "$output" != *"bad git should not run"* ]]
-}
-
-@test "purplemux source shim fails fast when checkout missing" {
-  home="$TMPDIR_TEST/purplemux-shim-missing-home"
-  shim="$TMPDIR_TEST/purplemux-missing"
-  missing="$TMPDIR_TEST/not-there"
-  mkdir -p "$home"
-  sed -e "s|__PURPLEMUX_APP_DIR__|$missing|g" \
-    "$REPO_ROOT/scripts/purplemux-shim.sh" > "$shim"
-  chmod +x "$shim"
-
-  run env HOME="$home" PATH="/usr/bin:/bin" "$shim"
-
-  [ "$status" -eq 78 ]
-  [[ "$output" == *"source checkout not found"* ]]
-}
-
-@test "purplemux source shim executes checkout bin entry with rendered path" {
-  home="$TMPDIR_TEST/purplemux-shim-home"
-  app="$TMPDIR_TEST/purplemux-app"
-  bin="$TMPDIR_TEST/purplemux-shim-bin"
-  shim="$TMPDIR_TEST/purplemux-rendered"
-  mkdir -p "$home" "$app/bin" "$bin"
-  touch "$app/bin/purplemux.js"
-  cat > "$bin/node" <<'SH'
-#!/bin/sh
-printf '%s\n' "$*" > "$HOME/node-args.txt"
-SH
-  chmod +x "$bin/node"
-  sed -e "s|__PURPLEMUX_APP_DIR__|$app|g" \
-    "$REPO_ROOT/scripts/purplemux-shim.sh" > "$shim"
-  chmod +x "$shim"
-
-  run env HOME="$home" PATH="$bin:/usr/bin:/bin" "$shim" --version
-
-  [ "$status" -eq 0 ]
-  [ "$(cat "$home/node-args.txt")" = "$app/bin/purplemux.js --version" ]
-}
-
 @test "install links Claude config before setup scripts" {
   settings_line=$(grep -n 'configs/claude-settings.json' "$REPO_ROOT/install.sh" | cut -d: -f1)
   claude_line=$(grep -n 'bash "\$DOTFILES_DIR/scripts/claude.sh"' "$REPO_ROOT/install.sh" | cut -d: -f1)
@@ -231,7 +94,7 @@ SH
 
   grep -q '1/12 Installing Homebrew' "$REPO_ROOT/install.sh"
   grep -q '8/12 Setting up Codex CLI' "$REPO_ROOT/install.sh"
-  grep -q '11/12 Configuring purplemux' "$REPO_ROOT/install.sh"
+  grep -q '11/12 Configuring orca serve' "$REPO_ROOT/install.sh"
   grep -q '12/12 Applying company overlay' "$REPO_ROOT/install.sh"
 }
 
@@ -243,7 +106,7 @@ SH
 
   [ "$status" -eq 0 ]
   [[ "$output" == *"[dry-run]"* ]]
-  [[ "$output" == *"install Codex cmux skill"* ]]
+  [[ "$output" != *"cmux"* ]]
   [[ "$output" == *"install local Codex skill dotfiles-verify"* ]]
   run grep -q 'ensure_context_check_codex_hooks' "$REPO_ROOT/scripts/codex.sh"
   [ "$status" -ne 0 ]
@@ -269,7 +132,7 @@ SH
 
   [ "$status" -eq 0 ]
   [[ "$output" == *"codex --version"* ]]
-  [[ "$output" == *"install Codex cmux skill"* ]]
+  [[ "$output" != *"cmux"* ]]
   [[ "$output" == *"install local Codex skill dotfiles-verify"* ]]
   [[ "$output" == *"codex login status"* ]]
   [[ "$output" != *"codex probe should not run"* ]]
@@ -340,37 +203,21 @@ SH
   [ "$(grep -c -- '--force' "$log")" -eq 3 ]
 }
 
-@test "agent session label prefers explicit, cmux, then tmux labels" {
+@test "agent session label prefers explicit, then session id, then directory" {
   run env AGENT_SESSION_LABEL="manual session" bash "$REPO_ROOT/scripts/agent-session-label.sh"
   [ "$status" -eq 0 ]
   [ "$output" = "manual session" ]
 
   run env -i PATH="/usr/bin:/bin" HOME="$HOME" PWD="$REPO_ROOT" \
-    CMUX_WORKSPACE_ID="workspace:5" CMUX_SURFACE_ID="surface:10" \
+    CMUX_WORKSPACE_ID="workspace:5" TMUX="/tmp/tmux" CODEX_SESSION_ID="abc123" \
     bash "$REPO_ROOT/scripts/agent-session-label.sh"
   [ "$status" -eq 0 ]
-  [ "$output" = "cmux:workspace:5/surface:10" ]
+  [ "$output" = "codex:abc123" ]
 
   run env -i PATH="/usr/bin:/bin" HOME="$HOME" PWD="$REPO_ROOT" \
-    CMUX_WORKSPACE_ID="1B683630-1190-4466-A582-5901D3E08ADC" \
-    CMUX_SURFACE_ID="A821A951-FF1F-4434-9F1F-36E452B85123" \
     bash "$REPO_ROOT/scripts/agent-session-label.sh"
   [ "$status" -eq 0 ]
-  [ "$output" = "cmux:1B683630/A821A951" ]
-
-  bin="$TMPDIR_TEST/fake-tmux-bin"
-  mkdir -p "$bin"
-  cat > "$bin/tmux" <<'SH'
-#!/bin/sh
-if [ "$1" = "display-message" ]; then
-  printf 'tmux-main:agents.2\n'
-fi
-SH
-  chmod +x "$bin/tmux"
-  run env -i PATH="$bin:/usr/bin:/bin" HOME="$HOME" PWD="$REPO_ROOT" TMUX="/tmp/tmux" \
-    bash "$REPO_ROOT/scripts/agent-session-label.sh"
-  [ "$status" -eq 0 ]
-  [ "$output" = "tmux:tmux-main:agents.2" ]
+  [ "$output" = "dir:$(basename "$REPO_ROOT")" ]
 }
 
 @test "Claude statusline prefixes existing HUD output with session label" {
@@ -410,6 +257,87 @@ SH
   grep -q "README.md" "$REPO_ROOT/configs/RTK.md"
   ! grep -q 'Refer to CLAUDE.md for full command reference' "$REPO_ROOT/configs/RTK.md"
   ! grep -q 'configs/AGENTS.md for the one-liners' "$REPO_ROOT/scripts/dev.sh"
+}
+
+@test "shell.sh keeps ~/.local/bin first in non-interactive and login zsh" {
+  home="$TMPDIR_TEST/local-bin-home"
+  mkdir -p "$home"
+  printf '# >>> Codex installer >>>\nexport PATH="$HOME/.local/bin:$PATH"\n# <<< Codex installer <<<\n' > "$home/.zprofile"
+  fn="$TMPDIR_TEST/local-bin-fn.sh"
+  {
+    echo 'DRY_RUN=false; info() { :; }'
+    sed -n '/^LOCAL_BIN_BLOCK_BEGIN=/,/^LOCAL_BIN_BLOCK_END=/p' "$REPO_ROOT/scripts/shell.sh"
+    sed -n '/^ensure_local_bin_block() {/,/^}/p' "$REPO_ROOT/scripts/shell.sh"
+    echo "for f in .zshenv .zprofile; do ensure_local_bin_block \"$home/\$f\"; ensure_local_bin_block \"$home/\$f\"; done"
+  } > "$fn"
+
+  run bash "$fn"
+  [ "$status" -eq 0 ]
+  grep -q 'Codex installer' "$home/.zprofile"
+  [ "$(grep -c '>>> dotfiles local-bin >>>' "$home/.zprofile")" -eq 1 ]
+  [ "$(grep -c '>>> dotfiles local-bin >>>' "$home/.zshenv")" -eq 1 ]
+
+  command -v zsh >/dev/null || skip "zsh not installed"
+  run env -i HOME="$home" PATH=/usr/local/bin:/usr/bin:/bin zsh -c 'print ${path[1]}'
+  [ "$output" = "$home/.local/bin" ]
+  run env -i HOME="$home" PATH=/usr/local/bin:/usr/bin:/bin zsh -lc 'print ${path[1]}'
+  [ "$output" = "$home/.local/bin" ]
+}
+
+@test "shell.sh prepends ~/.local/bin for login bash without displacing SDKMAN" {
+  home="$TMPDIR_TEST/local-bin-bash-home"
+  mkdir -p "$home"
+  printf '#THIS MUST BE AT THE END OF THE FILE FOR SDKMAN TO WORK!!!\nexport SDKMAN_DIR="$HOME/.sdkman"\n' > "$home/.bash_profile"
+  fn="$TMPDIR_TEST/local-bin-bash-fn.sh"
+  {
+    echo 'DRY_RUN=false; info() { :; }'
+    sed -n '/^LOCAL_BIN_BLOCK_BEGIN=/,/^LOCAL_BIN_BLOCK_END=/p' "$REPO_ROOT/scripts/shell.sh"
+    sed -n '/^ensure_local_bin_block() {/,/^}/p' "$REPO_ROOT/scripts/shell.sh"
+    echo "ensure_local_bin_block \"$home/.bash_profile\" bash; ensure_local_bin_block \"$home/.bash_profile\" bash"
+  } > "$fn"
+
+  run bash "$fn"
+  [ "$status" -eq 0 ]
+  [ "$(head -1 "$home/.bash_profile")" = "# >>> dotfiles local-bin >>>" ]
+  [ "$(tail -1 "$home/.bash_profile")" = 'export SDKMAN_DIR="$HOME/.sdkman"' ]
+  [ "$(grep -c '>>> dotfiles local-bin >>>' "$home/.bash_profile")" -eq 1 ]
+
+  run env -i HOME="$home" PATH=/usr/local/bin:/usr/bin:/bin bash -lc 'printf "%s" "${PATH%%:*}"'
+  [ "$output" = "$home/.local/bin" ]
+}
+
+@test "shell.sh guards SDKMAN's bash init for macOS Bash 3.2 in place" {
+  home="$TMPDIR_TEST/sdkman-guard-home"
+  mkdir -p "$home"
+  cat > "$home/.bash_profile" <<'SH'
+export FOO=1
+#THIS MUST BE AT THE END OF THE FILE FOR SDKMAN TO WORK!!!
+export SDKMAN_DIR="$HOME/.sdkman"
+[[ -s "$HOME/.sdkman/bin/sdkman-init.sh" ]] && source "$HOME/.sdkman/bin/sdkman-init.sh"
+SH
+  fn="$TMPDIR_TEST/sdkman-guard-fn.sh"
+  {
+    echo 'DRY_RUN=false; info() { :; }'
+    grep -E '^SDKMAN_BASH_INIT_(LINE|GUARDED)=' "$REPO_ROOT/scripts/shell.sh"
+    sed -n '/^guard_sdkman_bash_init() {/,/^}/p' "$REPO_ROOT/scripts/shell.sh"
+    echo "guard_sdkman_bash_init \"$home/.bash_profile\"; guard_sdkman_bash_init \"$home/.bash_profile\""
+  } > "$fn"
+
+  run bash "$fn"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c 'BASH_VERSINFO' "$home/.bash_profile")" -eq 1 ]
+  tail -1 "$home/.bash_profile" | grep -q 'BASH_VERSINFO\[0\]:-0}" -ge 4'
+  ! grep -qxF '[[ -s "$HOME/.sdkman/bin/sdkman-init.sh" ]] && source "$HOME/.sdkman/bin/sdkman-init.sh"' "$home/.bash_profile"
+  mkdir -p "$home/.sdkman/bin"
+  printf 'x="${1^^}"\n' > "$home/.sdkman/bin/sdkman-init.sh"
+  run env -i HOME="$home" PATH=/usr/bin:/bin /bin/bash -lc 'echo ok'
+  [ "$output" = "ok" ]
+}
+
+@test "shell.sh uses ~/.profile for bash when ~/.bash_profile does not exist" {
+  run grep -A4 'if \[ -f "$HOME/.bash_profile" \]; then' "$REPO_ROOT/scripts/shell.sh"
+  [[ "$output" == *'ensure_local_bin_block "$HOME/.bash_profile" bash'* ]]
+  [[ "$output" == *'ensure_local_bin_block "$HOME/.profile" bash'* ]]
 }
 
 @test "zshrc agent entrypoint keeps the serena system-prompt override" {
@@ -453,7 +381,7 @@ SH
   grep -q '_collect_ccusage_signal' "$script"
   ! grep -qi 'owl' "$script"
   ! grep -qi 'owl' "$skill"
-  ! grep -rinw 'owl' "$REPO_ROOT/plugins/local-skills/skills/handover" "$REPO_ROOT/README.md"
+  ! grep -rinw 'owl' "$REPO_ROOT/README.md"
 }
 
 @test "context-check does not compact fresh diagnoses from stale same-cwd sessions" {
@@ -724,11 +652,11 @@ SH
   [[ "$output" != *"hermes --version should not run"* ]]
 }
 
-@test "services dry-run does not execute purplemux, npm, or tailscale probes" {
+@test "services dry-run does not execute npm or tailscale probes" {
   home="$TMPDIR_TEST/services-home"
   bin="$TMPDIR_TEST/bin"
   mkdir -p "$home" "$bin"
-  for cmd in purplemux npm tailscale; do
+  for cmd in npm tailscale; do
     cat > "$bin/$cmd" <<'SH'
 #!/bin/sh
 printf 'service probe should not run in dry-run\n' >&2
@@ -740,8 +668,7 @@ SH
   run env HOME="$home" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=true PATH="$bin:/usr/bin:/bin" bash "$REPO_ROOT/scripts/services.sh"
 
   [ "$status" -eq 0 ]
-  [[ "$output" == *"would check purplemux"* ]]
-  [[ "$output" == *"tailscale serve --bg"* ]]
+  [[ "$output" == *"tailscale serve --bg --https=1533"* ]]
   [[ "$output" != *"service probe should not run"* ]]
 }
 
@@ -749,11 +676,8 @@ SH
   home="$TMPDIR_TEST/services-home"
   bin="$TMPDIR_TEST/bin"
   mkdir -p "$home" "$bin"
-  cat > "$bin/purplemux" <<'SH'
+  cat > "$bin/orca" <<'SH'
 #!/bin/sh
-if [ "$1" = "--version" ]; then
-  printf 'purplemux-test\n'
-fi
 exit 0
 SH
   cat > "$bin/launchctl" <<'SH'
@@ -764,14 +688,14 @@ if [ "$1" = "bootstrap" ]; then
 fi
 exit 0
 SH
-  chmod +x "$bin/purplemux" "$bin/launchctl"
+  chmod +x "$bin/orca" "$bin/launchctl"
 
-  run env HOME="$home" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=false PATH="$bin:/usr/bin:/bin" bash "$REPO_ROOT/scripts/services.sh"
+  run env HOME="$home" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=false ORCA_BIN="$bin/orca" PATH="$bin:/usr/bin:/bin" bash "$REPO_ROOT/scripts/services.sh"
 
   [ "$status" -eq 0 ]
-  [[ "$output" == *"LaunchAgent bootstrap failed for com.user.purplemux"* ]]
+  [[ "$output" == *"LaunchAgent bootstrap failed for com.user.orca-serve"* ]]
   [[ "$output" == *"Bootstrap failed: 5: Input/output error"* ]]
-  [ -f "$home/Library/LaunchAgents/com.user.purplemux.plist" ]
+  [ -f "$home/Library/LaunchAgents/com.user.orca-serve.plist" ]
 }
 
 @test "tailscale dry-run does not exit before missing-app handling" {
@@ -889,9 +813,9 @@ SH
 }
 
 @test "services gate LaunchAgents on runtime dependencies" {
-  grep -q 'purplemux_ready' "$REPO_ROOT/scripts/services.sh"
+  grep -q 'com.user.orca-serve' "$REPO_ROOT/scripts/services.sh"
   grep -q 'code_server_ready' "$REPO_ROOT/scripts/services.sh"
-  grep -q 'Skipping purplemux LaunchAgent' "$REPO_ROOT/scripts/services.sh"
+  grep -q 'Skipping orca-serve LaunchAgent' "$REPO_ROOT/scripts/services.sh"
   grep -q 'Skipping code-server LaunchAgent' "$REPO_ROOT/scripts/services.sh"
 }
 
@@ -1074,7 +998,7 @@ TOML
 @test "docs mention LaunchAgent dependency gating" {
   grep -q 'skips loading LaunchAgents when dependencies are missing' "$REPO_ROOT/README.md"
   grep -q 'skips loading LaunchAgents when dependencies are missing' "$REPO_ROOT/scripts/services.sh"
-  grep -q 'Configuring purplemux + code-server + agent watcher services' "$REPO_ROOT/install.sh"
+  grep -q 'Configuring orca serve + code-server + agent watcher services' "$REPO_ROOT/install.sh"
 }
 
 @test "CI validates JSON config files" {
@@ -1108,9 +1032,18 @@ from pathlib import Path
 
 cfg = tomllib.loads((Path('$REPO_ROOT') / 'configs/codex/config.toml').read_text())
 assert cfg['model'] == 'gpt-5.6-sol'
+assert cfg['model_reasoning_effort'] == 'medium'
 assert 'model_provider' not in cfg
 assert cfg['approval_policy'] == 'on-request'
 assert cfg['sandbox_mode'] == 'workspace-write'
+assert cfg['features']['multi_agent_v2'] == {
+    'enabled': True,
+    'max_concurrent_threads_per_session': 6,
+}
+assert cfg['agents']['default_subagent_model'] == 'gpt-5.6-sol'
+assert cfg['agents']['default_subagent_reasoning_effort'] == 'medium'
+assert 'max_depth' not in cfg['agents']
+assert 'max_threads' not in cfg['agents']
 assert cfg['suppress_unstable_features_warning'] is True
 # oh-my-codex is gone: no notify hook and no OMX-only env injection table.
 assert 'notify' not in cfg
@@ -1186,15 +1119,7 @@ assert codex_market['plugins'][0]['source'] == {'source': 'local', 'path': './pl
 for skill in ['dotfiles-verify', 'agent-usage-audit', 'agent-reach', 'code-intel-doctor', 'worktree-open', 'work-scope-guard', 'source-provenance']:
     assert (root / 'plugins/local-skills/skills' / skill / 'SKILL.md').exists(), skill
 assert not (root / 'plugins/local-skills/skills/cmux-handoff-runner/SKILL.md').exists()
-handover = root / 'plugins/local-skills/skills/handover/SKILL.md'
-cmux_display = root / 'plugins/local-skills/skills/handover/references/cmux-display.md'
-handover_text = handover.read_text()
-assert 'visible cmux/purplemux display backends' in handover_text
-assert 'display-adapter-contract.md' in handover_text
-assert 'purplemux-display.md' in handover_text
-cmux_text = cmux_display.read_text()
-for required in ['runtime=1', 'ghostty', 'tty=', 'smoke marker', 'coordinator.lock']:
-    assert required in cmux_text, required
+assert not (root / 'plugins/local-skills/skills/handover').exists()
 PY
 }
 
@@ -1209,7 +1134,7 @@ audit = (skills / 'session-feedback-audit/SKILL.md').read_text()
 claude = json.loads((root / 'plugins/local-skills/.claude-plugin/plugin.json').read_text())
 codex = json.loads((root / 'plugins/local-skills/.codex-plugin/plugin.json').read_text())
 
-# Terminology decisions moved into korean-tech-humanizer; general Korean humanizing was the
+# Terminology decisions moved into gyojeong's standards file; general Korean humanizing was the
 # im-not-ai copy. Neither ships from local-skills any more.
 for retired in ['korean-technical-terminology', 'humanize-korean']:
     assert not (skills / retired).exists(), retired
@@ -1256,7 +1181,7 @@ PY
   run env CODE_SERVER_TAILSCALE_HOST="testnode.tailnet.ts.net" PATH="/usr/bin:/bin" \
     python3 "$helper" "$feature"
   [ "$status" -eq 0 ]
-  [[ "$output" == "https://testnode.tailnet.ts.net:8443/?folder="* ]]
+  [[ "$output" == "https://testnode.tailnet.ts.net:10000/?folder="* ]]
   [[ "$output" == *"%2Fwt-feature"* ]]
 
   run env XDG_CACHE_HOME="$TMPDIR_TEST/cache" CODE_SERVER_BASE_URL="http://127.0.0.1:8088/" PATH="/usr/bin:/bin" \
@@ -1422,9 +1347,8 @@ settings = json.loads((root / "configs/claude-settings.json").read_text())
 assert settings["enabledPlugins"] == {
     "claude-hud@claude-hud": True,
     "security-guidance@claude-plugins-official": True,
-    "claude-mem@thedotmack": True,
     "local-skills@dotfiles-local": True,
-    "ui-clone-skills@voidmatcha": False,
+    "ui-clone-skills@voidmatcha": True,
 }
 
 script = (root / "scripts/claude.sh").read_text()
@@ -1432,7 +1356,6 @@ plugins = re.search(r"PLUGINS=\((.*?)\n\)", script, re.S).group(1)
 for plugin in (
     "claude-hud@claude-hud",
     "security-guidance@claude-plugins-official",
-    "claude-mem@thedotmack",
 ):
     assert plugin in plugins
 for retired in (
@@ -1440,14 +1363,20 @@ for retired in (
     "review-loop@hamel-review",
     "comprehensive-review@claude-code-workflows",
     "session-wrap",
+    "claude-mem@thedotmack",
 ):
     assert retired not in plugins
+
+retired_plugins = re.search(r"RETIRED_PLUGINS=\((.*?)\n\)", script, re.S).group(1)
+assert "claude-mem@thedotmack" in retired_plugins
+retired_marketplaces = re.search(r"RETIRED_MARKETPLACES=\((.*?)\n\)", script, re.S).group(1)
+assert "thedotmack" in retired_marketplaces
 PY
   grep -q 'claude plugin list' "$REPO_ROOT/scripts/claude.sh"
   grep -q 'scripts/skills.sh" claude' "$REPO_ROOT/scripts/claude.sh"
   grep -q 'local-skills@dotfiles-local' "$REPO_ROOT/README.md"
   grep -Fq 'ui-clone-skills@voidmatcha' "$REPO_ROOT/README.md"
-  grep -Fq 'disabled globally' "$REPO_ROOT/README.md"
+  grep -Fq 'enabled globally' "$REPO_ROOT/README.md"
   grep -Fq '.claude/settings.local.json' "$REPO_ROOT/README.md"
   grep -Fq 'any(.plugins[$p][]?; .scope == "user")' "$REPO_ROOT/scripts/claude.sh"
 }
@@ -1872,6 +1801,67 @@ PY
   done
 }
 
+@test "codex.sh registers pretool-guard idempotently and leaves Orca hooks to Orca" {
+  home="$TMPDIR_TEST/codex-guard-home"
+  mkdir -p "$home/.codex" "$home/.orca/agent-hooks"
+  printf '#!/bin/sh\ncat >/dev/null\n' > "$home/.orca/agent-hooks/codex-hook.sh"
+  printf '%s\n' '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"sh other-tool.sh"}]}]}}' > "$home/.codex/hooks.json"
+  fn="$TMPDIR_TEST/guard-fn.sh"
+  sed -n '/^ensure_guard_codex_hook() {/,/^}/p' "$REPO_ROOT/scripts/codex.sh" > "$fn"
+  runner="$TMPDIR_TEST/guard-run.sh"
+  cat > "$runner" <<SH
+HOME="$home"; CODEX_CONFIG_DIR="$home/.codex"; DOTFILES_DIR="$REPO_ROOT"; DRY_RUN=false
+info() { :; }
+. "$fn"
+ensure_guard_codex_hook
+SH
+
+  run bash "$runner"
+  [ "$status" -eq 0 ]
+  [ "$output" = "1" ]
+  run bash "$runner"
+  [ "$output" = "0" ]
+
+  python3 - "$home/.codex/hooks.json" <<'PY'
+import json, sys
+hooks = json.load(open(sys.argv[1]))["hooks"]
+commands = [h["command"] for gs in hooks.values() for g in gs for h in g["hooks"]]
+assert "sh other-tool.sh" in commands
+assert sum("pretool-guard.sh" in c for c in commands) == 1
+assert not any("codex-hook.sh" in c for c in commands)
+PY
+}
+
+@test "Claude PreToolUse guard caps nested shells, not long heredoc bodies" {
+  long_input="$TMPDIR_TEST/pretool-long-heredoc.json"
+  nested_input="$TMPDIR_TEST/pretool-nested.json"
+  nested_output="$TMPDIR_TEST/pretool-nested-output.json"
+  python3 - "$long_input" "$nested_input" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+def write(path, command):
+    Path(path).write_text(json.dumps({
+        'hook_event_name': 'PreToolUse',
+        'tool_name': 'Bash',
+        'tool_input': {'command': command},
+    }))
+
+body = "\n".join(f"x{i} = {i}  # (a) {{b}} | c; d" for i in range(300))
+write(sys.argv[1], "python3 - <<'EOF'\n" + body + "\nEOF")
+write(sys.argv[2], "bash -c 'true'" + "".join(f"; bash -c 'echo {i}'" for i in range(70)))
+PY
+
+  run bash -c "'$REPO_ROOT/configs/hooks/pretool-guard.sh' < '$long_input'"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+
+  run bash -c "'$REPO_ROOT/configs/hooks/pretool-guard.sh' < '$nested_input' > '$nested_output'"
+  [ "$status" -eq 0 ]
+  grep -q 'nested shell command is too complex' "$nested_output"
+}
+
 @test "Claude PreToolUse guard allows force-with-lease push to non-protected branch" {
   input="$TMPDIR_TEST/pretool-lease-input.json"
   cat > "$input" <<'JSON'
@@ -2104,250 +2094,6 @@ PY
   [ "$status" -ne 0 ]
 }
 
-@test "handover helper completes ACK/CONFIRM/READY handshake" {
-  work="$TMPDIR_TEST/handover-repo"
-  gitcfg="$TMPDIR_TEST/gitconfig-handover"
-  mkdir -p "$work"
-  : > "$gitcfg"
-  env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$gitcfg" git -C "$work" init -q
-  env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$gitcfg" \
-    git -C "$work" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false \
-    commit --allow-empty -qm init
-
-  helper="$REPO_ROOT/plugins/local-skills/skills/handover/scripts/handover.py"
-  run env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$gitcfg" \
-    python3 "$helper" init --cwd "$work" --run-id handover-test \
-      --handshake verified \
-      --target codex --target claude \
-      --task "continue the smoke task" \
-      --success "both receivers are ready" \
-      --completed "created test repo" \
-      --remaining "continue from package" \
-      --decision "use durable artifacts" \
-      --artifact ".handover/artifacts/handover-test/handoff.json" \
-      --risk "none"
-  [ "$status" -eq 0 ]
-
-  run_dir="$work/.handover/artifacts/handover-test"
-  run python3 "$helper" validate --run-dir "$run_dir" --no-fail
-  [ "$status" -eq 0 ]
-  [[ "$output" == *'"complete": false'* ]]
-
-  run run_from_dir "$work" env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$gitcfg" \
-    python3 "$helper" ack --run-dir "$run_dir" --target codex --summary understood --next-action continue
-  [ "$status" -eq 0 ]
-  run run_from_dir "$work" env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$gitcfg" \
-    python3 "$helper" ack --run-dir "$run_dir" --target claude --summary understood --next-action continue
-  [ "$status" -eq 0 ]
-  run python3 "$helper" confirm --run-dir "$run_dir"
-  [ "$status" -eq 0 ]
-  run run_from_dir "$work" python3 "$helper" ready --run-dir "$run_dir" --target codex
-  [ "$status" -eq 0 ]
-  run run_from_dir "$work" python3 "$helper" ready --run-dir "$run_dir" --target claude
-  [ "$status" -eq 0 ]
-  run python3 "$helper" validate --run-dir "$run_dir"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *'"complete": true'* ]]
-  [[ "$output" == *'"handshake": "verified"'* ]]
-}
-
-@test "handover helper fast handshake completes with READY only" {
-  work="$TMPDIR_TEST/handover-fast"
-  gitcfg="$TMPDIR_TEST/gitconfig-handover-fast"
-  mkdir -p "$work"
-  : > "$gitcfg"
-  env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$gitcfg" git -C "$work" init -q
-  env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$gitcfg" \
-    git -C "$work" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false \
-    commit --allow-empty -qm init
-
-  helper="$REPO_ROOT/plugins/local-skills/skills/handover/scripts/handover.py"
-  run env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$gitcfg" \
-    python3 "$helper" init --cwd "$work" --run-id handover-fast \
-      --target codex \
-      --task "continue the fast smoke task"
-  [ "$status" -eq 0 ]
-
-  run_dir="$work/.handover/artifacts/handover-fast"
-  run run_from_dir "$work" env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$gitcfg" \
-    python3 "$helper" ready --run-dir "$run_dir" --target codex \
-      --summary "read package" --next-action "continue now"
-  [ "$status" -eq 0 ]
-  run python3 "$helper" validate --run-dir "$run_dir"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *'"complete": true'* ]]
-  [[ "$output" == *'"handshake": "fast"'* ]]
-  [[ "$output" == *'"source_confirmation_required": false'* ]]
-}
-
-@test "handover close-current fails open when cmux close fails" {
-  work="$TMPDIR_TEST/handover-close-fail-open"
-  fake_bin="$TMPDIR_TEST/fake-cmux-bin"
-  gitcfg="$TMPDIR_TEST/gitconfig-handover-close"
-  mkdir -p "$work" "$fake_bin"
-  : > "$gitcfg"
-  cat > "$fake_bin/cmux" <<'SH'
-#!/bin/sh
-echo "fake cmux close failure" >&2
-exit 9
-SH
-  chmod +x "$fake_bin/cmux"
-  env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$gitcfg" git -C "$work" init -q
-  env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$gitcfg" \
-    git -C "$work" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false \
-    commit --allow-empty -qm init
-
-  helper="$REPO_ROOT/plugins/local-skills/skills/handover/scripts/handover.py"
-  run env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$gitcfg" \
-    python3 "$helper" init --cwd "$work" --run-id close-fail \
-      --target codex \
-      --task "close fail-open smoke" \
-      --close-current \
-      --source-workspace stale-workspace \
-      --source-surface stale-surface
-  [ "$status" -eq 0 ]
-
-  run_dir="$work/.handover/artifacts/close-fail"
-  run run_from_dir "$work" env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$gitcfg" \
-    python3 "$helper" ready --run-dir "$run_dir" --target codex \
-      --summary "read package" --next-action "continue now"
-  [ "$status" -eq 0 ]
-
-  run env PATH="$fake_bin:$PATH" python3 "$helper" close-current --run-dir "$run_dir" --execute --delay 0
-  [ "$status" -eq 3 ]
-  [[ "$output" == *"leaving source session open"* ]]
-  [[ "$output" != *"Traceback"* ]]
-}
-
-@test "handover helper resolves explicit tags before natural-language inference" {
-  work="$TMPDIR_TEST/handover-targets-explicit"
-  mkdir -p "$work"
-  helper="$REPO_ROOT/plugins/local-skills/skills/handover/scripts/handover.py"
-
-  run python3 "$helper" init --cwd "$work" --run-id handover-targets \
-    --target-from "handover:claude 나중에 코덱스도 열어볼까" \
-    --task "target inference smoke"
-  [ "$status" -eq 0 ]
-
-  python3 - "$work/.handover/artifacts/handover-targets/handoff.json" <<'PY'
-import json
-import sys
-
-data = json.load(open(sys.argv[1]))
-assert [target["name"] for target in data["targets"]] == ["claude"]
-assert data["target_source"] == "explicit-tag"
-assert data["handshake"] == "fast"
-assert data["launch_commands"]["claude"]["command"] == "claude"
-assert data["launch_commands"]["claude"]["title"] == "handover-claude-targets"
-PY
-}
-
-@test "handover helper defaults to codex launched with bypassed approvals" {
-  work="$TMPDIR_TEST/handover-targets-default"
-  mkdir -p "$work"
-  helper="$REPO_ROOT/plugins/local-skills/skills/handover/scripts/handover.py"
-
-  run python3 "$helper" init --cwd "$work" --run-id handover-targets \
-    --task "default target smoke"
-  [ "$status" -eq 0 ]
-
-  python3 - "$work/.handover/artifacts/handover-targets/handoff.json" <<'PY'
-import json
-import sys
-
-data = json.load(open(sys.argv[1]))
-assert [target["name"] for target in data["targets"]] == ["codex"]
-assert data["target_source"] == "default"
-# A handover target starts unattended, so codex must bypass approval prompts.
-assert data["launch_commands"]["codex"]["command"] == "codex --yolo"
-assert data["launch_commands"]["codex"]["title"] == "handover-codex-targets"
-PY
-}
-
-@test "handover helper infers targets from natural language when tags are absent" {
-  work="$TMPDIR_TEST/handover-targets-natural"
-  mkdir -p "$work"
-  helper="$REPO_ROOT/plugins/local-skills/skills/handover/scripts/handover.py"
-
-  run python3 "$helper" init --cwd "$work" --run-id handover-targets \
-    --target-from "코덱스랑 클로드 새 탭으로 넘겨줘" \
-    --task "natural target inference smoke"
-  [ "$status" -eq 0 ]
-
-  python3 - "$work/.handover/artifacts/handover-targets/handoff.json" <<'PY'
-import json
-import sys
-
-data = json.load(open(sys.argv[1]))
-assert [target["name"] for target in data["targets"]] == ["claude", "codex"]
-assert data["target_source"] == "text-inferred"
-PY
-}
-
-@test "handover helper allows per-target launch command overrides" {
-  work="$TMPDIR_TEST/handover-targets-override"
-  mkdir -p "$work"
-  helper="$REPO_ROOT/plugins/local-skills/skills/handover/scripts/handover.py"
-
-  run env HANDOVER_CODEX_COMMAND='codex --dangerously-bypass-approvals-and-sandbox' \
-    HANDOVER_CLAUDE_ARGS='--model opus' \
-    python3 "$helper" init --cwd "$work" --run-id handover-targets \
-      --target codex --target claude \
-      --task "launch override smoke"
-  [ "$status" -eq 0 ]
-
-  python3 - "$work/.handover/artifacts/handover-targets/launch-commands.json" <<'PY'
-import json
-import sys
-
-data = json.load(open(sys.argv[1]))
-assert data["codex"]["command"] == "codex --dangerously-bypass-approvals-and-sandbox"
-assert data["claude"]["command"] == "claude --model opus"
-assert data["codex"]["cmux_command"].startswith("zsh -ic ")
-PY
-
-  run env HANDOVER_CODEX_ARGS='--profile yolo' \
-    python3 "$helper" init --cwd "$work" --run-id handover-targets-args \
-      --target codex \
-      --task "launch args append smoke"
-  [ "$status" -eq 0 ]
-
-  python3 - "$work/.handover/artifacts/handover-targets-args/launch-commands.json" <<'PY'
-import json
-import sys
-
-data = json.load(open(sys.argv[1]))
-# Extra args append to the default codex launch shape instead of replacing it.
-assert data["codex"]["command"] == "codex --yolo --profile yolo"
-PY
-}
-
-@test "handover helper auto run ids include random suffix to avoid same-folder collisions" {
-  work="$TMPDIR_TEST/handover-auto-run-id"
-  mkdir -p "$work"
-  helper="$REPO_ROOT/plugins/local-skills/skills/handover/scripts/handover.py"
-
-  run python3 "$helper" init --cwd "$work" --target codex --task "first auto id"
-  [ "$status" -eq 0 ]
-  first="$output"
-  run python3 "$helper" init --cwd "$work" --target codex --task "second auto id"
-  [ "$status" -eq 0 ]
-  second="$output"
-
-  python3 - "$first" "$second" <<'PY'
-import json
-import re
-import sys
-
-first = json.loads(sys.argv[1])
-second = json.loads(sys.argv[2])
-pattern = re.compile(r"handover-\d{8}-\d{6}-[0-9a-f]{6}$")
-assert pattern.search(first["run_dir"]), first["run_dir"]
-assert pattern.search(second["run_dir"]), second["run_dir"]
-assert first["run_dir"] != second["run_dir"]
-PY
-}
-
 extract_key_value() {
   printf '%s\n' "$2" | awk -F= -v key="$1" '$1 == key { print substr($0, index($0, "=") + 1); exit }'
 }
@@ -2540,10 +2286,12 @@ PY
   grep -q 'OPENAI_SKILLS_REF=.*a8924c2a35cfa290458852c4fad17c9133054c2e' "$REPO_ROOT/scripts/skills.sh"
 }
 
-@test "services make tailnet exposure opt-in and wrappers parse" {
-  bash -n "$REPO_ROOT/scripts/services.sh" "$REPO_ROOT/scripts/agentwatch-launch.sh" "$REPO_ROOT/scripts/caffeinate-launch.sh"
-  grep -q 'ENABLE_TAILSCALE_SERVE=1' "$REPO_ROOT/scripts/services.sh"
-  grep -q 'agentwatch_stable_path' "$REPO_ROOT/scripts/services.sh"
+@test "services serve the tailnet by default with an opt-out and wrappers parse" {
+  bash -n "$REPO_ROOT/scripts/services.sh" "$REPO_ROOT/scripts/caffeinate-launch.sh" "$REPO_ROOT/scripts/orca-serve-launch.sh"
+  grep -q 'ENABLE_TAILSCALE_SERVE:-1' "$REPO_ROOT/scripts/services.sh"
+  grep -q 'ENABLE_TAILSCALE_SERVE=0' "$REPO_ROOT/scripts/services.sh"
+  run grep -E 'ENABLE_TAILSCALE_SERVE:-0' "$REPO_ROOT/scripts/services.sh"
+  [ "$status" -eq 1 ]
   grep -q 'CAFFEINATE_ARGS:--s' "$REPO_ROOT/scripts/caffeinate-launch.sh"
 }
 
@@ -2796,75 +2544,6 @@ JSONL
   printf '%s' "$output" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert "events" in d; assert "total" in d["events"]; assert "since" in d; assert "notes" in d'
 }
 
-@test "handover display adapter docs cover cmux and purplemux fail-closed routing" {
-  skill="$REPO_ROOT/plugins/local-skills/skills/handover/SKILL.md"
-  contract="$REPO_ROOT/plugins/local-skills/skills/handover/references/display-adapter-contract.md"
-  cmux_ref="$REPO_ROOT/plugins/local-skills/skills/handover/references/cmux-display.md"
-  purple_ref="$REPO_ROOT/plugins/local-skills/skills/handover/references/purplemux-display.md"
-
-  [ -f "$contract" ]
-  [ -f "$purple_ref" ]
-
-  grep -q 'display-adapter-contract.md' "$skill"
-  grep -q 'PMUX_PORT' "$skill"
-  grep -q 'purplemux-display.md' "$skill"
-  grep -q 'artifact-only fallback' "$skill"
-
-  grep -q 'Explicit user request' "$contract"
-  grep -q 'Current attached surface' "$contract"
-  grep -q 'cmux-display.md' "$contract"
-  grep -q 'purplemux-display.md' "$contract"
-  grep -q 'Do not send an agent prompt' "$contract"
-
-  grep -q 'display-adapter-contract.md' "$cmux_ref"
-  grep -q 'PMUX_TOKEN' "$purple_ref"
-  grep -q 'x-pmux-token' "$purple_ref"
-  grep -q 'purplemux tab send' "$purple_ref"
-  grep -q 'purplemux tab result' "$purple_ref"
-  grep -q 'purplemux-smoke' "$purple_ref"
-}
-
-@test "README describes handover as session transfer with display backends" {
-  readme="$REPO_ROOT/README.md"
-
-  grep -q 'visible backend' "$readme"
-  grep -q 'display-adapter-contract.md' "$readme"
-  grep -q 'purplemux-display.md' "$readme"
-  grep -q '`handover` owns context/session transfer' "$readme"
-  grep -q '`cmux` and' "$readme"
-  grep -q '`purplemux` stay display/control backends' "$readme"
-}
-
-@test "handover close-current leaves source open without cmux ids" {
-  work="$TMPDIR_TEST/handover-close-no-cmux"
-  mkdir -p "$work"
-  helper="$REPO_ROOT/plugins/local-skills/skills/handover/scripts/handover.py"
-
-  run env -u CMUX_WORKSPACE_ID -u CMUX_SURFACE_ID python3 "$helper" init \
-    --cwd "$work" \
-    --run-id close-no-cmux \
-    --handshake fast \
-    --target codex \
-    --task "close no cmux smoke" \
-    --success "ready exists" \
-    --close-current
-  [ "$status" -eq 0 ]
-
-  run_dir="$work/.handover/artifacts/close-no-cmux"
-  run run_from_dir "$work" env -u CMUX_WORKSPACE_ID -u CMUX_SURFACE_ID python3 "$helper" ready \
-    --run-dir "$run_dir" \
-    --target codex \
-    --summary "ready" \
-    --next-action "none"
-  [ "$status" -eq 0 ]
-
-  run env -u CMUX_WORKSPACE_ID -u CMUX_SURFACE_ID python3 "$helper" close-current \
-    --run-dir "$run_dir" \
-    --execute
-  [ "$status" -eq 3 ]
-  [[ "$output" == *"leaving source session open"* ]]
-}
-
 @test "agent usage audit rejects unknown top-level options" {
   run env -u LC_ALL -u LC_CTYPE python3 "$REPO_ROOT/scripts/agent_usage_audit.py" --format json
 
@@ -3015,218 +2694,57 @@ SH
   [ -z "$missing" ] || { echo "skills missing from README:$missing"; false; }
 }
 
-# Extract only codex.sh's hook merge function and run it as a temporary script.
-# The full script touches npm, so it cannot be run from a test.
-_run_hook_merge() {
-  local home="$1" runner="$BATS_TEST_TMPDIR/run-merge-$RANDOM.sh"
+_run_prune_retired_hooks() {
+  local home="$1" runner="$BATS_TEST_TMPDIR/run-prune-$RANDOM.sh"
   {
     echo 'source "'"$BATS_TEST_DIRNAME"'/../scripts/lib/common.sh"'
     echo 'DRY_RUN=false'
     echo 'CODEX_CONFIG_DIR="$HOME/.codex"'
-    sed -n '/^ensure_claude_mem_codex_hooks() {/,/^}/p' "$BATS_TEST_DIRNAME/../scripts/codex.sh"
-    echo 'ensure_claude_mem_codex_hooks'
+    sed -n '/^prune_retired_codex_hooks() {/,/^}/p' "$BATS_TEST_DIRNAME/../scripts/codex.sh"
+    echo 'prune_retired_codex_hooks'
   } > "$runner"
-  HOME="$home" CLAUDE_CONFIG_DIR="$home/.claude" bash "$runner"
+  HOME="$home" bash "$runner"
 }
 
-@test "codex.sh merges claude-mem Codex hooks onto a machine that has none" {
-  # claude-mem installs only as a Claude plugin and never registers the Codex
-  # hooks itself. A hand-merged fix disappears on the next machine, so the
-  # script owns the merge.
-  local home="$BATS_TEST_TMPDIR/fresh"
-  local plug="$home/.claude/plugins/cache/thedotmack/claude-mem/13.0.0/hooks"
-  mkdir -p "$plug" "$home/.codex"
-  cat > "$plug/codex-hooks.json" <<'J'
-{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"CM_CONTEXT"}]}],
-          "Stop":[{"hooks":[{"type":"command","command":"CM_STOP"}]}]}}
-J
-  printf '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"OTHER"}]}]}}' \
+@test "codex.sh prunes leftover claude-mem hooks on a machine that never re-ran after uninstall" {
+  local home="$BATS_TEST_TMPDIR/stale"
+  mkdir -p "$home/.codex"
+  printf '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"node .../thedotmack/claude-mem/13.0.0/worker.js"}]}],"Stop":[{"hooks":[{"type":"command","command":"node .../thedotmack/claude-mem/13.0.0/summarize.js"},{"type":"command","command":"OTHER TOOL"}]}]}}' \
     > "$home/.codex/hooks.json"
 
-  run _run_hook_merge "$home"
+  run _run_prune_retired_hooks "$home"
   [ "$status" -eq 0 ]
   [ "$output" = "2" ]
 
   run python3 -c "
 import json;d=json.load(open('$home/.codex/hooks.json'))
 print(sorted(h['command'] for a in d['hooks'].values() for g in a for h in g['hooks']))"
-  [[ "$output" == *"CM_CONTEXT"* ]]
-  [[ "$output" == *"CM_STOP"* ]]
-  [[ "$output" == *"OTHER"* ]]   # does not delete another tool's hooks
+  [[ "$output" != *"claude-mem"* ]]
+  [[ "$output" == *"OTHER TOOL"* ]]  # does not delete another tool's hooks
+
+  [ -f "$home/.codex/hooks.json.pre-claude-mem-removal" ]
 }
 
-@test "codex.sh does not duplicate claude-mem hooks on re-run" {
-  local home="$BATS_TEST_TMPDIR/again"
-  local plug="$home/.claude/plugins/cache/thedotmack/claude-mem/13.0.0/hooks"
-  mkdir -p "$plug" "$home/.codex"
-  printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"CM_STOP"}]}]}}' \
-    > "$plug/codex-hooks.json"
-  printf '{"hooks":{}}' > "$home/.codex/hooks.json"
-
-  run _run_hook_merge "$home"; [ "$output" = "1" ]
-  run _run_hook_merge "$home"; [ "$output" = "0" ]
-
-  run python3 -c "
-import json;d=json.load(open('$home/.codex/hooks.json'))
-print(sum(len(g['hooks']) for a in d['hooks'].values() for g in a))"
-  [ "$output" = "1" ]
-}
-
-@test "codex.sh picks the newest non-orphaned claude-mem version" {
-  local home="$BATS_TEST_TMPDIR/vers"
-  local base="$home/.claude/plugins/cache/thedotmack/claude-mem"
-  mkdir -p "$base/9.0.0/hooks" "$base/13.2.0/hooks" "$base/14.0.0/hooks" "$home/.codex"
-  printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"OLD"}]}]}}' > "$base/9.0.0/hooks/codex-hooks.json"
-  printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"WANTED"}]}]}}' > "$base/13.2.0/hooks/codex-hooks.json"
-  printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"ORPHANED"}]}]}}' > "$base/14.0.0/hooks/codex-hooks.json"
-  touch "$base/14.0.0/.orphaned_at"
-  printf '{"hooks":{}}' > "$home/.codex/hooks.json"
-
-  run _run_hook_merge "$home"
-  [ "$output" = "1" ]
-  run cat "$home/.codex/hooks.json"
-  [[ "$output" == *"WANTED"* ]]
-  [[ "$output" != *"ORPHANED"* ]]
-}
-
-@test "codex.sh warns instead of failing when claude-mem ships no Codex template" {
-  local home="$BATS_TEST_TMPDIR/notmpl"
-  mkdir -p "$home/.claude/plugins/cache/thedotmack/claude-mem/13.0.0" "$home/.codex"
-  printf '{"hooks":{}}' > "$home/.codex/hooks.json"
-  run _run_hook_merge "$home"
-  [ "$status" -eq 0 ]
-  [ "$output" = "no-template" ]
-}
-
-@test "install.sh bootstraps llmwiki only when it has never been set up" {
-  # Without calling init, the nightly job on a new machine sits stalled on
-  # "config.toml is missing". Creating it again on a second run overwrites the
-  # settings the user edited. The condition is the existence of config.toml.
-  grep -q 'scripts.llmwiki init' "$REPO_ROOT/install.sh"
-  grep -q 'config.toml' "$REPO_ROOT/install.sh"
-}
-
-@test "llmwiki init is idempotent against an existing setup" {
-  local home="$BATS_TEST_TMPDIR/idem-home" vault="$BATS_TEST_TMPDIR/idem-vault"
-  run env LLMWIKI_HOME="$home" LLMWIKI_VAULT="$vault" \
-      python3 -m scripts.llmwiki init
-  [ "$status" -eq 0 ]
-  echo 'blocklist = ["mine"]' > "$home/config.toml"
-
-  run env LLMWIKI_HOME="$home" LLMWIKI_VAULT="$vault" \
-      python3 -m scripts.llmwiki init
-  # The second run refuses because the vault is not empty. The config must be
-  # left untouched.
-  run cat "$home/config.toml"
-  [[ "$output" == *'blocklist = ["mine"]'* ]]
-}
-
-@test "llmwiki vault path comes from config, not just the environment" {
-  local home="$BATS_TEST_TMPDIR/vault-home" vault="$BATS_TEST_TMPDIR/vault-from-config"
-  mkdir -p "$home"
-  printf 'vault = "%s"\n' "$vault" > "$home/config.toml"
-
-  [ -n "$PYTHON_TOMLLIB" ] || skip "no python3 with tomllib available"
-  run env LLMWIKI_HOME="$home" "$PYTHON_TOMLLIB" -m scripts.llmwiki init
-  [ "$status" -eq 0 ]
-  [ -f "$vault/index.md" ]
-}
-
-@test "codex.sh replaces claude-mem hooks on upgrade instead of stacking them" {
-  # Measured: claude-mem 13.2.0 ships 7 commands, 13.13.1 ships 5, and every
-  # string differs. Appending only leaves 12 after an upgrade, firing twice on
-  # the same event, and nothing removes the old ones. doctor's codex-hooks
-  # check reads "ok if any claude-mem hook exists", so it calls the duplicates
-  # healthy.
-  local home="$BATS_TEST_TMPDIR/upgrade"
-  local old="$home/.claude/plugins/cache/thedotmack/claude-mem/13.2.0/hooks"
-  local new="$home/.claude/plugins/cache/thedotmack/claude-mem/13.13.1/hooks"
-  mkdir -p "$old" "$new" "$home/.codex"
-  printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node OLD thedotmack/claude-mem run"}]}]}}' \
-    > "$old/codex-hooks.json"
-  printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node NEW thedotmack/claude-mem run"}]}]}}' \
-    > "$new/codex-hooks.json"
-  printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node OLD thedotmack/claude-mem run"},{"type":"command","command":"OTHER TOOL"}]}]}}' \
+@test "codex.sh prune is a no-op on an already-clean hooks.json" {
+  local home="$BATS_TEST_TMPDIR/clean"
+  mkdir -p "$home/.codex"
+  printf '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"OTHER"}]}]}}' \
     > "$home/.codex/hooks.json"
 
-  run _run_hook_merge "$home"
-  [ "$status" -eq 0 ]
-
-  run python3 -c "
-import json
-d=json.load(open('$home/.codex/hooks.json'))
-c=[h['command'] for a in d['hooks'].values() for g in a for h in g['hooks']]
-print('NEW' if any('NEW' in x for x in c) else 'no-new',
-      'OLD' if any('OLD' in x for x in c) else 'no-old',
-      'OTHER' if any('OTHER' in x for x in c) else 'no-other')"
-  [[ "$output" == "NEW no-old OTHER" ]]
+  run _run_prune_retired_hooks "$home"
+  [ "$output" = "0" ]
+  [ ! -f "$home/.codex/hooks.json.pre-claude-mem-removal" ]
 }
 
-@test "codex.sh refuses to prune when the template declares no hooks" {
-  # An empty template does not mean "nothing is wanted", it means "what is
-  # wanted is unknown". Treating it as the desired set wipes every claude-mem
-  # hook, installs nothing, and reports success - Codex recording stops
-  # silently. This repository already lost two months that way.
-  local home="$BATS_TEST_TMPDIR/empty-template"
-  local plug="$home/.claude/plugins/cache/thedotmack/claude-mem/13.0.0/hooks"
-  mkdir -p "$plug" "$home/.codex"
-  printf '{"hooks":{}}' > "$plug/codex-hooks.json"
-  printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node thedotmack/claude-mem run"}]}]}}' \
-    > "$home/.codex/hooks.json"
-
-  run _run_hook_merge "$home"
-  [ "$status" -eq 0 ]
-  [ "$output" = "empty-template" ]
-
-  run cat "$home/.codex/hooks.json"
-  [[ "$output" == *"thedotmack/claude-mem"* ]]
-}
-
-@test "codex.sh survives a corrupt claude-mem template without touching hooks" {
-  local home="$BATS_TEST_TMPDIR/corrupt-template"
-  local plug="$home/.claude/plugins/cache/thedotmack/claude-mem/13.0.0/hooks"
-  mkdir -p "$plug" "$home/.codex"
-  printf 'not json at all' > "$plug/codex-hooks.json"
-  printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node thedotmack/claude-mem run"}]}]}}' \
-    > "$home/.codex/hooks.json"
-
-  run _run_hook_merge "$home"
-  [ "$output" = "bad-template" ]
-  run cat "$home/.codex/hooks.json"
-  [[ "$output" == *"thedotmack/claude-mem"* ]]
-}
-
-@test "codex.sh leaves an unparseable hooks.json alone and says so" {
-  # Overwriting it would blow away other tools' hooks too. Until now the
-  # traceback went to stderr only and stdout stayed empty, so the caller read
-  # it as "nothing to do".
-  local home="$BATS_TEST_TMPDIR/bad-hooks"
-  local plug="$home/.claude/plugins/cache/thedotmack/claude-mem/13.0.0/hooks"
-  mkdir -p "$plug" "$home/.codex"
-  printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node thedotmack/claude-mem run"}]}]}}' \
-    > "$plug/codex-hooks.json"
+@test "codex.sh prune leaves an unparseable hooks.json alone and says so" {
+  local home="$BATS_TEST_TMPDIR/broken"
+  mkdir -p "$home/.codex"
   printf '{ broken json' > "$home/.codex/hooks.json"
 
-  run _run_hook_merge "$home"
+  run _run_prune_retired_hooks "$home"
   [ "$output" = "bad-hooks-file" ]
   run cat "$home/.codex/hooks.json"
   [ "$output" = "{ broken json" ]
-}
-
-@test "codex.sh treats an empty hooks.json as absent, not corrupt" {
-  # A 0-byte file commonly comes from a truncated write and can be replaced
-  # safely. Treating it as corrupt and refusing would block the merge forever.
-  local home="$BATS_TEST_TMPDIR/empty-hooks"
-  local plug="$home/.claude/plugins/cache/thedotmack/claude-mem/13.0.0/hooks"
-  mkdir -p "$plug" "$home/.codex"
-  printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node thedotmack/claude-mem run"}]}]}}' \
-    > "$plug/codex-hooks.json"
-  : > "$home/.codex/hooks.json"
-
-  run _run_hook_merge "$home"
-  [ "$output" = "1" ]
-  run cat "$home/.codex/hooks.json"
-  [[ "$output" == *"thedotmack/claude-mem"* ]]
 }
 
 _run_agents_compose() {
@@ -3469,4 +2987,39 @@ SH
   [[ "$output" == *"could not load com.yongja.test"* ]]
   [ "$(grep -c '^bootout$' "$LAUNCHCTL_LOG")" -eq 2 ]
   [ "$(grep -c '^bootstrap$' "$LAUNCHCTL_LOG")" -eq 2 ]
+}
+
+@test "orca serve launcher starts only when the app is closed and advertises the tailnet address" {
+  home="$TMPDIR_TEST/orca-home"
+  bin="$TMPDIR_TEST/orca-bin"
+  mkdir -p "$home" "$bin"
+  cat > "$bin/orca" <<'SH'
+#!/bin/sh
+case "$1" in
+  status) printf 'appRunning: false\n' ;;
+  serve) printf 'orca %s\n' "$*" ;;
+esac
+SH
+  chmod +x "$bin/orca"
+
+  run env -i HOME="$home" ORCA_BIN="$bin/orca" ORCA_PAIRING_ADDRESS="wss://host.example.ts.net:1533" \
+    bash "$REPO_ROOT/scripts/orca-serve-launch.sh"
+
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"orca serve --port 1533 --pairing-address wss://host.example.ts.net:1533"* ]]
+  grep -q "appRunning: true" "$REPO_ROOT/scripts/orca-serve-launch.sh"
+  grep -q 'com.user.orca-serve' "$REPO_ROOT/configs/com.user.orca-serve.plist"
+}
+
+@test "orca serve port is owned by common.sh and reaches the LaunchAgent through the plist" {
+  common_port=$(sed -n 's/^ORCA_SERVE_PORT="\${ORCA_SERVE_PORT:-\([0-9]*\)}"$/\1/p' "$REPO_ROOT/scripts/lib/common.sh")
+  launcher_port=$(sed -n 's/^PORT="\${ORCA_SERVE_PORT:-\([0-9]*\)}"$/\1/p' "$REPO_ROOT/scripts/orca-serve-launch.sh")
+
+  [ "$common_port" = "1533" ]
+  [ "$launcher_port" = "$common_port" ]
+  grep -q '__ORCA_SERVE_PORT__' "$REPO_ROOT/configs/com.user.orca-serve.plist"
+  grep -q '__ORCA_SERVE_PORT__' "$REPO_ROOT/scripts/services.sh"
+
+  run grep -nE 'ORCA_SERVE_PORT:-[0-9]+' "$REPO_ROOT/scripts/services.sh" "$REPO_ROOT/scripts/doctor.sh"
+  [ "$status" -eq 1 ]
 }

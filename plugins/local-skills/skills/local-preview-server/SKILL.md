@@ -11,10 +11,15 @@ private URL.
 
 ## Security posture
 
-- Default exposure is **localhost-only** (`127.0.0.1`).
-- For outside-this-machine access, prefer **Tailscale Serve** with
-  `--tailscale-serve`; this keeps the preview bound to localhost and lets
-  Tailscale enforce tailnet identity/ACLs.
+- The server always binds **localhost** (`127.0.0.1`).
+- Default is **tailnet-first**: when Tailscale is connected the helper also
+  runs **Tailscale Serve** and `PREFERRED_URL` is the tailnet URL; if Tailscale
+  is missing or disconnected it stays localhost-only. Tailscale enforces
+  tailnet identity/ACLs. `--tailscale-serve` makes tailnet mandatory,
+  `--no-tailscale-serve` (or `LOCAL_PREVIEW_TAILSCALE_SERVE=0`) forces
+  localhost-only.
+- When you give the user a link, use `PREFERRED_URL` (the tailnet URL), not
+  `LOCAL_URL`, unless the helper reports no tailnet URL.
 - Do **not** bind to `0.0.0.0` by default. Use `--lan` or `--bind 0.0.0.0`
   only when LAN exposure is explicitly intended and the host firewall/trust
   boundary is understood.
@@ -41,15 +46,16 @@ scripts/local-preview-server.sh stop --port 8377
    - File target: copy only the requested file into a private per-port serving root, then report its encoded URL; sibling files are never exposed.
    - Directory target: report `/` and rely on `index.html` if present.
 2. Start or restart a durable server.
-   - Prefer tmux session `local-preview-PORT`.
-   - Fall back to background PID/state files only when tmux is unavailable.
+   - The server runs detached in its own session (`setsid`), so it outlives the
+     agent shell that started it; no tmux is required.
+   - Ownership is tracked by PID plus a recorded process identity in private state files.
    - Logs and private JSON state go to `${XDG_STATE_HOME:-$HOME/.local/state}/local-preview-server/` by default.
 3. Verify before reporting success.
-   - Confirm the known session/PID exists.
+   - Confirm the known PID exists.
    - Confirm the port accepts local connections.
    - Curl the exact localhost URL.
-   - If `--tailscale-serve` is used, curl the exact tailnet URL and report
-     failure rather than claiming it works.
+   - When a tailnet URL is reported, curl it and report failure rather than
+     claiming it works.
 4. Report the parseable key/value output from the helper:
    - `STATUS`, `PREFERRED_URL`, `LOCAL_URL`, optional `LAN_URL`/`TAILNET_URL`
    - `ROOT`, `TARGET`, `PORT`, `BIND_ADDR`, `SESSION`, `PROCESS_MODE`, `LOG`
@@ -57,11 +63,12 @@ scripts/local-preview-server.sh stop --port 8377
 
 ## Operational notes
 
-- Restarting a port stops only the matching `local-preview-PORT` tmux session
-  or known PID/state file; it never broadly kills listeners.
+- Restarting a port stops only the process whose PID and identity match the
+  recorded state; it never broadly kills listeners. Old tmux-mode state is
+  cleaned only when its port is closed; a live listener is refused.
 - If the requested port is occupied by an unrelated process, the helper chooses
   the next free port and reports `REQUESTED_PORT` plus the actual `PORT`.
-- `stop --port PORT` clears only the known helper state/PID/session for that
+- `stop --port PORT` clears only the known helper state/PID for that
   port. If the preview created a Tailscale Serve rule, stop also removes that
   helper-owned rule.
 - Use `--clear-tailscale-serve-conflict` only when a stale Tailscale Serve rule

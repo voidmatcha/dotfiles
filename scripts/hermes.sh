@@ -17,7 +17,7 @@ if $DRY_RUN; then
       info "[dry-run] hermes already installed — would skip"
     fi
   else
-    info "[dry-run] curl -fsSL $INSTALLER_URL | bash"
+    info "[dry-run] download $INSTALLER_URL and run it"
   fi
   exit 0
 fi
@@ -33,7 +33,10 @@ if command -v hermes >/dev/null 2>&1; then
 fi
 
 info "Installing Hermes Agent via upstream installer..."
-curl -fsSL "$INSTALLER_URL" | bash
+hermes_installer="$(mktemp)"
+trap 'rm -f "$hermes_installer"' EXIT
+curl -fsSL "$INSTALLER_URL" -o "$hermes_installer"
+bash "$hermes_installer"
 
 info "hermes setup done"
 warn "Reload your shell (source ~/.zshrc) then run 'hermes setup' to configure model + integrations."

@@ -97,35 +97,19 @@ check_lefthook() {
   fi
 }
 
-check_purplemux() {
-  local bin real target
-  bin="$(command -v purplemux 2>/dev/null || true)"
-  if [ -z "$bin" ]; then
-    warn_check "purplemux not on PATH (ok when unused on this machine)"
+check_orca() {
+  local cli="${ORCA_BIN:-/Applications/Orca.app/Contents/Resources/bin/orca}"
+  local port="$ORCA_SERVE_PORT" listener
+  if [ ! -x "$cli" ]; then
+    warn_check "Orca CLI not found at $cli (install the app from https://github.com/stablyai/orca/releases; no Homebrew cask)"
     return
   fi
-  if [ ! -x "$bin" ]; then
-    # `command -v` can still resolve a file that lost its exec bit via a stale
-    # shell hash — a fake green that surfaces as a launchd crash loop.
-    fail_check "purplemux resolved but not executable: $bin (chmod 755 or re-run services.sh)"
-    return
-  fi
-  ok "purplemux: $bin"
-  # Resolve the actual app path: through a services.sh-rendered shim (APP_DIR=)
-  # or through symlinks. launchd cannot answer a TCC consent prompt, so an app
-  # under ~/Documents|~/Desktop|~/Downloads hangs the LaunchAgent silently.
-  target="$(sed -n 's/^APP_DIR="\(.*\)"$/\1/p' "$bin" 2>/dev/null | head -1)"
-  if [ -z "$target" ]; then
-    real="$(readlink -f "$bin" 2>/dev/null || printf '%s' "$bin")"
-    target="$real"
-  fi
-  case "$target" in
-    "$HOME/Documents"*|"$HOME/Desktop"*|"$HOME/Downloads"*)
-      fail_check "purplemux app path under TCC-protected folder: $target (launchd hangs there — move it, e.g. ~/dev/)"
-      ;;
-    *)
-      ok "purplemux app path outside TCC-protected folders: $target"
-      ;;
+  ok "orca: $cli"
+  listener="$(lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | awk 'NR>1 {print $9}' | head -1 || true)"
+  case "$listener" in
+    "") ok "orca serve is not listening on :$port (ok while the desktop app is running)" ;;
+    127.0.0.1:*|"[::1]:"*|localhost:*) ok "orca serve listens on loopback only: $listener" ;;
+    *) fail_check "orca serve listens beyond loopback: $listener (expose it only through tailscale serve)" ;;
   esac
 }
 
@@ -177,13 +161,12 @@ else
 fi
 
 check_symlink "HOME/.zshrc" "$DOTFILES_DIR/configs/.zshrc" "$HOME/.zshrc"
-check_symlink "HOME/.tmux.conf" "$DOTFILES_DIR/configs/.tmux.conf" "$HOME/.tmux.conf"
 check_symlink "HOME/.gitconfig" "$DOTFILES_DIR/configs/.gitconfig" "$HOME/.gitconfig"
 check_symlink "HOME/.gitignore_global" "$DOTFILES_DIR/configs/.gitignore_global" "$HOME/.gitignore_global"
 check_symlink "HOME/.agent/AGENTS.md" "$DOTFILES_DIR/configs/AGENTS.md" "$HOME/.agent/AGENTS.md"
 check_codex_agents_md
 
-check_purplemux
+check_orca
 check_local_bin_links
 
 # LLM tooling layer: install success and the change taking effect are different.

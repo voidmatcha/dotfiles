@@ -19,6 +19,13 @@ NON_INTERACTIVE="${NON_INTERACTIVE:-false}"
 # tools, …) on top of its normal install-if-missing. Default false = pure setup.
 UPGRADE="${UPGRADE:-false}"
 TAG="${TAG:-dotfiles}"
+# Single owner of the `orca serve` port. services.sh passes it to the LaunchAgent
+# through the plist, and doctor.sh checks it; orca-serve-launch.sh only keeps a
+# literal fallback for manual runs (a test keeps that literal equal to this one).
+ORCA_SERVE_PORT="${ORCA_SERVE_PORT:-1533}"
+# Tailnet HTTPS port that `tailscale serve` maps to code-server (127.0.0.1:8088).
+# worktree-open reads the live mapping first and keeps this as its fallback.
+CODE_SERVER_TAILNET_PORT="${CODE_SERVER_TAILNET_PORT:-10000}"
 
 # Colors (no-op when stdout is not a TTY)
 if [ -t 1 ]; then

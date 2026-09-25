@@ -14,12 +14,15 @@ source "$(cd "$(dirname "$0")" && pwd)/lib/common.sh"
 RETIRED_BREW_FORMULAE=(
   "anomalyco/tap/opencode"
   "google-authenticator-libpam"
+  "mosh"
   "qrencode"
   "starship"
+  "tmux"
 )
 
 RETIRED_BREW_CASKS=(
   "claude-code"
+  "cmux"
   "docker"
   "font-meslo-lg-nerd-font"
   "warp"
@@ -30,9 +33,11 @@ RETIRED_BREW_TAPS=(
 )
 
 RETIRED_NPM_PACKAGES=(
+  "@voidmatcha/agentwatch"
   "agent-resumer"
   "oh-my-codex"
   "oh-my-opencode"
+  "purplemux"
 )
 
 RETIRED_UV_TOOLS=(
@@ -45,7 +50,7 @@ RETIRED_PIPX_PACKAGES=(
 
 # Deliberately excluded:
 # - postgresql: data-bearing major-version migration, never an automatic delete
-# - mosh and bats-core: removed temporarily and later restored to the Brewfile
+# - bats-core: removed temporarily and later restored to the Brewfile
 # - OpenCode auth and ~/.opencode-secrets.env: user-owned credentials, not
 #   disposable installation state
 
@@ -242,11 +247,30 @@ for item in "${RETIRED_PIPX_PACKAGES[@]}"; do
   retire_pipx_package "$item"
 done
 
+if $DRY_RUN; then
+  info "[dry-run] bun remove -g @voidmatcha/agentwatch"
+elif command -v bun >/dev/null 2>&1 && [ -e "$HOME/.bun/bin/agentwatch" ]; then
+  if bun remove -g @voidmatcha/agentwatch >/dev/null 2>&1; then
+    info "Retired bun package: @voidmatcha/agentwatch"
+  else
+    record_failure "Could not retire bun package: @voidmatcha/agentwatch"
+  fi
+fi
+
 retire_launch_agent "com.voidmatcha.agent-resumer"
 retire_launch_agent "com.user.opencode-web"
 retire_launch_agent "com.user.duckdns"
+retire_launch_agent "com.user.agentwatch"
+retire_launch_agent "com.user.purplemux"
 retire_path "$HOME/.local/bin/agent-resumer-launch.sh"
 retire_path "$HOME/.local/bin/opencode-web-launch.sh"
+retire_path "$HOME/.local/bin/agentwatch-launch.sh"
+retire_path "$HOME/.local/bin/purplemux-launch.sh"
+retire_managed_symlink "$HOME/.local/bin/purplemux" "/scripts/purplemux-shim.sh"
+retire_path "$HOME/Library/Logs/agentwatch.out.log"
+retire_path "$HOME/Library/Logs/agentwatch.err.log"
+retire_path "$HOME/Library/Logs/purplemux.out.log"
+retire_path "$HOME/Library/Logs/purplemux.err.log"
 retire_path "$HOME/.agent-resumer"
 retire_path "$HOME/.local/state/headroom-agent"
 retire_path "$HOME/Library/Logs/agent-resumer.out.log"
@@ -262,6 +286,7 @@ retire_managed_symlink "$HOME/.config/opencode/oh-my-openagent.json" "/configs/o
 retire_managed_symlink "$HOME/.config/opencode/AGENTS.md" "/configs/AGENTS.md"
 retire_managed_symlink "$HOME/.config/opencode/plugins" "/configs/opencode/plugins"
 retire_managed_symlink "$HOME/.config/ghostty/config" "/configs/ghostty/config"
+retire_managed_symlink "$HOME/.tmux.conf" "/configs/.tmux.conf"
 retire_managed_symlink "$HOME/.claude/commands/orchestrate.md" "/configs/commands/orchestrate.md"
 retire_managed_symlink "$HOME/.claude/hooks/skill-eval.sh" "/configs/hooks/skill-eval.sh"
 retire_managed_symlink "$HOME/.claude/hooks/suggest-compact.sh" "/configs/hooks/suggest-compact.sh"

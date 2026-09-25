@@ -409,6 +409,7 @@ SH
     asset-improver
     cmux-doctor
     cmux-handoff-runner
+    cmux
     purplemux-bridge
   )
   mkdir -p "$codex_home/skills/keep-me" "$agents_skills" "$claude_skills"

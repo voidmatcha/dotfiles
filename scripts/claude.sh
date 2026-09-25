@@ -275,16 +275,15 @@ fi
 
 PLUGIN_MARKETPLACES=(
   "jarrodwatts/claude-hud"
-  "thedotmack/claude-mem"
 )
 
 PLUGINS=(
   "claude-hud@claude-hud"
   "security-guidance@claude-plugins-official"
-  "claude-mem@thedotmack"
 )
 
 RETIRED_PLUGINS=(
+  "claude-mem@thedotmack"
   "codex@openai-codex"
   "ralph-loop@claude-plugins-official"
   "autoresearch@autoresearch"
@@ -317,6 +316,7 @@ RETIRED_PLUGINS=(
 )
 
 RETIRED_MARKETPLACES=(
+  "thedotmack"
   "openai-codex"
   "skills-janitor"
   "claude-code-workflows"
@@ -616,7 +616,7 @@ fi
 info "Registering user-scope MCP servers from configs/mcp.json..."
 register_mcp_from_file "$DOTFILES_DIR/configs/mcp.json"
 
-# session-wrap overlaps the llmwiki/handover lifecycle. Retire the old manually
+# session-wrap overlaps the llmwiki session lifecycle. Retire the old manually
 # installed directory recoverably instead of leaving an untracked active plugin.
 SESSION_WRAP_DIR="$HOME/.claude/plugins/session-wrap"
 if [ -d "$SESSION_WRAP_DIR" ]; then

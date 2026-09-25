@@ -22,8 +22,8 @@ restart_note_for_path() {
       printf '스킬 변경은 새 세션부터 반영된다\n' ;;
     scripts/services.sh)
       printf 'launchd 재로드 확인 필요\n' ;;
-    configs/.zshrc|configs/.tmux.conf)
-      printf '새 셸 또는 tmux 세션 필요\n' ;;
+    configs/.zshrc)
+      printf '새 셸 필요\n' ;;
   esac
 }
 

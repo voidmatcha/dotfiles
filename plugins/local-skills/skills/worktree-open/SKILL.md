@@ -1,6 +1,6 @@
 ---
 name: worktree-open
-description: "Build a browser VS Code (code-server) link for a git worktree or all worktrees of a repo. Use when the user asks to view, review, or open worktree source code in browser VS Code. Do not use to serve reports or build artifacts, and do not start a new preview server."
+description: "Build a browser VS Code (code-server) link, over the tailnet, for the current session's git worktree or all worktrees of a repo. Use when the user asks to open an editor, VS Code, or code-server, or to view, review, or open worktree source code — including '에디터 열어줘', 'vscode 열어줘', 'code-server로 열어줘', '코드 보여줘'. Do not use to serve reports or build artifacts, and do not start a new preview server."
 ---
 
 # Worktree open (code-server)
@@ -29,14 +29,22 @@ The helper discovers the code-server base URL in this order:
 6. Local bind fallback from `~/.config/code-server/config.yaml`, then
    `http://127.0.0.1:8088`.
 
-Tailscale links use HTTPS on port `8443` by default. Override with
+The live `tailscale serve` mapping wins, so the port it reports is used as-is.
+Without one, tailnet links use HTTPS on port `10000` (`CODE_SERVER_TAILNET_PORT` in `scripts/lib/common.sh`); override with
 `CODE_SERVER_TAILSCALE_PORT` only if Tailscale Serve is configured differently.
+
+## Target folder
+
+With no explicit path, open the current session's worktree: run the helper
+with `.` from the session's working directory (in Orca this is the tab's
+worktree). Use `--all` only when the user asks for every worktree.
 
 ## Deliverable policy
 
-Deliver a link by default; do not perform an action. Do **not** auto-open with
-`open`, `cmux browser open-split`, or similar unless the user explicitly asks to
-open it.
+"Open the editor / VS Code" means: deliver the tailnet code-server link, so it
+works from whatever device the user is on. Prefer the tailnet URL over
+localhost. Do not run `open` or launch a local app unless the user explicitly
+asks to open it on this Mac.
 
 ## Link modes
 

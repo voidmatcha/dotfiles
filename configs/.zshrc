@@ -99,28 +99,6 @@ if command -v codex &>/dev/null; then
   }
 fi
 
-# ── Orphaned Codex HUD panes ──
-# The company overlay can start a GP Codex HUD pane. Normal exits clean up after
-# themselves; a forced kill (cmux tab closed, so no `finally`) leaves the pane
-# behind. Sweep those only while the HUD is disabled.
-# Cost: one full pane scan per prompt (precmd), plus one `ps` per pane.
-__dotfiles_cleanup_orphan_hud_panes() {
-  [[ -n "${TMUX:-}" ]] || return 0
-  command -v tmux >/dev/null 2>&1 || return 0
-  [[ -n "${GP_CODEX_HUD_DISABLE:-}" ]] || return 0
-
-  local pane pid args
-  while IFS=$'\t' read -r pane pid; do
-    [[ -n "$pane" && -n "$pid" ]] || continue
-    args="$(ps -ww -o args= -p "$pid" 2>/dev/null)" || continue
-    [[ "$args" == *"codex-hud"* ]] || continue
-    tmux kill-pane -t "$pane" >/dev/null 2>&1 || true
-  done < <(tmux list-panes -a -F '#{pane_id}\t#{pane_pid}' 2>/dev/null)
-}
-
-__dotfiles_cleanup_orphan_hud_panes >/dev/null 2>&1 || true
-precmd_functions+=(__dotfiles_cleanup_orphan_hud_panes)
-
 # ── Legacy user-local secrets (migration compatibility) ──
 # New MCP/API credentials belong in macOS Keychain through dotfiles-auth.
 # Keep loading the old file until `dotfiles-auth status` shows each replacement

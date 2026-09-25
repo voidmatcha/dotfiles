@@ -18,7 +18,7 @@ teardown() {
 }
 
 @test "bundled executable skills document cwd-independent script resolution" {
-  for skill in context-check handover session-feedback-audit worktree-open; do
+  for skill in context-check session-feedback-audit worktree-open; do
     file="$REPO_ROOT/plugins/local-skills/skills/$skill/SKILL.md"
     grep -q 'SKILL_DIR=' "$file"
     ! grep -Eq 'python3 (plugins/local-skills|scripts/)' "$file"
@@ -29,7 +29,6 @@ teardown() {
   cd "$TMPDIR_TEST"
   for script in \
     "$REPO_ROOT/plugins/local-skills/skills/context-check/scripts/context_check.py" \
-    "$REPO_ROOT/plugins/local-skills/skills/handover/scripts/handover.py" \
     "$REPO_ROOT/plugins/local-skills/skills/session-feedback-audit/scripts/analyze_session_feedback_jsonl.py" \
     "$REPO_ROOT/plugins/local-skills/skills/worktree-open/scripts/worktree_open.py"; do
     run python3 "$script" --help
@@ -59,7 +58,7 @@ hangul = re.compile(r"[\u3131-\u318e\uac00-\ud7a3]")
 # job-watch uses the same vault. The design-note wikilink
 # ([[2026-08-15-채용-아카이빙-설계]]) and the view names ("관찰 중 / 지원 예정 /
 # 지원함") are Korean, so they are quoted as-is.
-allowed_trees = {"handover", "job-watch", "llmwiki-curate",
+allowed_trees = {"job-watch", "llmwiki-curate",
                  "session-feedback-audit"}
 
 for path in sorted((root / "skills").rglob("*")):
