@@ -59,10 +59,9 @@ echo "  5. Git — config + SSH keys (git.sh)"
 echo "  6. dotfiles symlinks"
 echo "  7. Claude Code setup (claude.sh)"
 echo "  8. Codex CLI setup (codex.sh)"
-echo "  9. Hermes Agent (hermes.sh)"
-echo " 10. Tailscale VPN + Tailscale SSH (tailscale.sh)"
-echo " 11. orca serve + code-server + caffeinate LaunchAgents (services.sh)"
-echo " 12. Company overlay (only if the company/ submodule is initialized)"
+echo "  9. Tailscale VPN + Tailscale SSH (tailscale.sh)"
+echo " 10. orca serve + code-server + caffeinate LaunchAgents (services.sh)"
+echo " 11. Company overlay (only if the company/ submodule is initialized)"
 echo ""
 
 if $ASSUME_YES; then
@@ -76,23 +75,23 @@ else
 fi
 
 # ── 1. Homebrew ──
-info "1/12 Installing Homebrew & apps..."
+info "1/11 Installing Homebrew & apps..."
 bash "$DOTFILES_DIR/scripts/brew.sh"
 
 # ── 2. macOS settings ──
-info "2/12 Applying macOS system settings..."
+info "2/11 Applying macOS system settings..."
 bash "$DOTFILES_DIR/scripts/macos.sh"
 
 # ── 3. Dev environment ──
-info "3/12 Setting up dev environment..."
+info "3/11 Setting up dev environment..."
 bash "$DOTFILES_DIR/scripts/dev.sh"
 
 # ── 4. Shell ──
-info "4/12 Configuring shell environment..."
+info "4/11 Configuring shell environment..."
 bash "$DOTFILES_DIR/scripts/shell.sh"
 
 # ── 5. Git ──
-info "5/12 Configuring Git..."
+info "5/11 Configuring Git..."
 bash "$DOTFILES_DIR/scripts/git.sh"
 
 # Pre-push validation hook: lefthook runs scripts/verify.sh before every push so
@@ -104,7 +103,7 @@ else
 fi
 
 # ── 6. Symlinks ──
-info "6/12 Creating dotfiles symlinks..."
+info "6/11 Creating dotfiles symlinks..."
 
 link_file "$DOTFILES_DIR/configs/.zshrc"              "$HOME/.zshrc"
 link_file "$DOTFILES_DIR/configs/.gitconfig"           "$HOME/.gitconfig"
@@ -247,29 +246,25 @@ ensure_dir "$RTK_CONFIG_DIR"
 link_file "$DOTFILES_DIR/configs/rtk-config.toml"     "$RTK_CONFIG_DIR/config.toml"
 
 # ── 7. Claude Code ──
-info "7/12 Setting up Claude Code..."
+info "7/11 Setting up Claude Code..."
 bash "$DOTFILES_DIR/scripts/claude.sh"
 
 # ── 8. Codex CLI ──
-info "8/12 Setting up Codex CLI..."
+info "8/11 Setting up Codex CLI..."
 bash "$DOTFILES_DIR/scripts/codex.sh"
 
-# ── 9. Hermes Agent ──
-info "9/12 Setting up Hermes Agent..."
-bash "$DOTFILES_DIR/scripts/hermes.sh"
-
-# ── 10. Tailscale + Tailscale SSH ──
-info "10/12 Setting up Tailscale (incl. Tailscale SSH)..."
+# ── 9. Tailscale + Tailscale SSH ──
+info "9/11 Setting up Tailscale (incl. Tailscale SSH)..."
 bash "$DOTFILES_DIR/scripts/tailscale.sh"
 
-# ── 11. orca serve + code-server + caffeinate services ──
-info "11/12 Configuring orca serve + code-server + caffeinate services..."
+# ── 10. orca serve + code-server + caffeinate services ──
+info "10/11 Configuring orca serve + code-server + caffeinate services..."
 bash "$DOTFILES_DIR/scripts/services.sh"
 
 # ── 회사용 overlay (옵션, git submodule) ──
 # company/ 는 git submodule로 별도의 사내 git 저장소에 호스팅된다.
 # 새 머신: git clone --recurse-submodules ... 또는 git submodule update --init
-info "12/12 Applying company overlay (if available)..."
+info "11/11 Applying company overlay (if available)..."
 
 if [ "${SKIP_COMPANY_OVERLAY:-false}" = "true" ]; then
   warn "Company overlay explicitly skipped because its submodule was not refreshed safely."

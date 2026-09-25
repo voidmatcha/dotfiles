@@ -75,11 +75,11 @@ Health/status snapshot:
 
 | Area | Installs/configures | Source |
 | --- | --- | --- |
-| macOS defaults | Dock, Finder, keyboard, screenshots, firewall, Touch ID sudo. | [`scripts/macos.sh`](scripts/macos.sh) |
-| CLI packages | [Homebrew] tools, [Bats], [gitleaks], [uv], [gettext], [git-filter-repo], [Docker CLI]. | [`Brewfile`](Brewfile) |
+| macOS defaults | Dock, Finder, keyboard, screenshots, firewall. | [`scripts/macos.sh`](scripts/macos.sh) |
+| CLI packages | [Homebrew] tools, [Bats], [gitleaks], [uv], [gettext], [git-filter-repo], [Docker CLI] on [colima] (compose, buildx, and the credential helper from Homebrew; no Docker Desktop). | [`Brewfile`](Brewfile), [`scripts/brew.sh`](scripts/brew.sh) |
 | Language runtimes | [nvm], [Node.js] LTS, [Corepack], [pyenv], latest [Python] 3, [SDKMAN!], [OpenJDK] LTS, [Maven]. | [`scripts/dev.sh`](scripts/dev.sh) |
-| Shell and Git | [Zsh] plugins, [direnv], personal/work Git identities, SSH signing via [OpenSSH]. | [`scripts/shell.sh`](scripts/shell.sh), [`scripts/git.sh`](scripts/git.sh) |
-| Agent CLIs | [Claude Code], [Codex], [Hermes Agent]. | [`scripts/claude.sh`](scripts/claude.sh), [`scripts/codex.sh`](scripts/codex.sh), [`scripts/hermes.sh`](scripts/hermes.sh), [`scripts/dev.sh`](scripts/dev.sh) |
+| Shell and Git | [Zsh] plugins, [direnv], `~/.local/bin` first on PATH in every zsh and login bash (marked blocks in `~/.zshenv`, `~/.zprofile`, `~/.bash_profile`), personal/work Git identities, SSH signing via [OpenSSH]. | [`scripts/shell.sh`](scripts/shell.sh), [`scripts/git.sh`](scripts/git.sh) |
+| Agent CLIs | [Claude Code], [Codex]. | [`scripts/claude.sh`](scripts/claude.sh), [`scripts/codex.sh`](scripts/codex.sh), [`scripts/dev.sh`](scripts/dev.sh) |
 | Private remote access | [Tailscale], [Tailscale SSH], [OpenSSH], [code-server], [Orca] (`orca serve`). [Tailscale Serve] is on by default (tailnet only; opt out with `ENABLE_TAILSCALE_SERVE=0`). | [`scripts/tailscale.sh`](scripts/tailscale.sh), [`scripts/services.sh`](scripts/services.sh) |
 
 Run a focused installer when full setup is not needed:
@@ -93,7 +93,6 @@ Run a focused installer when full setup is not needed:
 ./scripts/git.sh
 ./scripts/codex.sh
 ./scripts/claude.sh
-./scripts/hermes.sh
 ./scripts/tailscale.sh
 ./scripts/services.sh
 ```
@@ -124,10 +123,6 @@ with independently bounded parallel lanes. Neither mode broadens task scope.
 | [RTK] | Command-output compression before noisy shell output enters context. | [`configs/RTK.md`](configs/RTK.md), [`configs/rtk-config.toml`](configs/rtk-config.toml) |
 | Local skills | Repo-owned procedures for context pressure, handoff, verification, previews, cleanup, and provenance. | [`plugins/local-skills/skills`](plugins/local-skills/skills) |
 | [llmwiki](#llmwiki) | Work history from both harnesses compiled into one Obsidian vault. | [`scripts/llmwiki`](scripts/llmwiki), [`configs/llmwiki`](configs/llmwiki) |
-
-`ResumerBar`/`agent-resumer` is a machine-local runtime integration, not a
-component installed or configured by this repository. Do not commit its
-generated shims, sockets, state, LaunchAgents, or injected shell blocks here.
 
 ### llmwiki
 
@@ -371,13 +366,13 @@ Rules a research subagent follows:
 - **Subagent output is a draft, not a source.** Never quote an unchecked fact
   claim onward; check the cited link's nature before repeating its content.
 
-## Claude Code operational tripwires, not security controls
+## Agent operational tripwires, not security controls
 
-Some local sessions intentionally run with broad filesystem permissions. These Claude Code tripwires are not a security boundary. They do not protect a separate [Codex] `danger-full-access` session. They catch common mistakes. Sandboxing, review, and secret management still do the security work.
+Some local sessions intentionally run with broad filesystem permissions. These tripwires are not a security boundary. They catch common mistakes. Sandboxing, review, and secret management still do the security work.
 
 | Guard | Surface | Catches |
 | --- | --- | --- |
-| [`pretool-guard`](configs/hooks/pretool-guard.sh) | Claude `PreToolUse` hook for Bash. | Broad destructive Bash patterns before the tool call runs. |
+| [`pretool-guard`](configs/hooks/pretool-guard.sh) | `PreToolUse` hook for Bash in Claude (settings) and Codex (`~/.codex/hooks.json`, registered by `scripts/codex.sh`). Fails closed when it cannot inspect a command. | Force pushes, `git reset --hard`, recursive deletes of `/` or the home directory, `.env` reads, and downloads piped into a shell. |
 | [`skill-md-edit-warn`](configs/hooks/skill-md-edit-warn.sh) | Claude `PostToolUse` warning. | `SKILL.md` edits made after the session already loaded skill instructions. |
 | `permissions.deny` | [`configs/claude-settings.json`](configs/claude-settings.json) | Known secret paths and risky hosted-tool surfaces in Claude Code. |
 | [`work-scope-guard`](plugins/local-skills/skills/work-scope-guard/SKILL.md) | Local skill. | Company/work-scope routing reminders. |
@@ -487,12 +482,12 @@ See [`company/README.md`](company/README.md) for overlay maintenance.
 [defuddle]: https://github.com/kepano/defuddle
 [direnv]: https://direnv.net/
 [Docker CLI]: https://docs.docker.com/reference/cli/docker/
+[colima]: https://github.com/abiosoft/colima
 [Exa]: https://exa.ai/
 [Figma MCP]: https://help.figma.com/hc/en-us/articles/32132100833559-Guide-to-the-Dev-Mode-MCP-Server
 [gettext]: https://www.gnu.org/software/gettext/
 [git-filter-repo]: https://github.com/newren/git-filter-repo
 [gitleaks]: https://github.com/gitleaks/gitleaks
-[Hermes Agent]: https://github.com/NousResearch/hermes-agent
 [Homebrew]: https://brew.sh/
 [Jina Reader]: https://jina.ai/reader/
 [lefthook]: https://lefthook.dev/

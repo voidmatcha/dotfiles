@@ -159,33 +159,26 @@ if ! $DRY_RUN; then
   killall SystemUIServer 2>/dev/null || true
 fi
 
-# ── Touch ID for sudo ──
-info "Configuring Touch ID for sudo..."
+# ── Touch ID for sudo: retired ──
+# Terminals detached from the GUI session (Orca's terminal daemon, tmux) cannot
+# show the Touch ID sheet, so pam_tid made sudo hang there without ever asking
+# for a password. Remove the exact line this script used to append; other
+# sudo_local content stays, and a backup is kept.
 TOUCHID_CONF="/etc/pam.d/sudo_local"
-TOUCHID_TEMPLATE="/etc/pam.d/sudo_local.template"
+TOUCHID_LINE='auth       sufficient     pam_tid.so'
 if $DRY_RUN; then
-  info "[dry-run] Would enable pam_tid.so in $TOUCHID_CONF"
-else
-  if [ -f "$TOUCHID_CONF" ] && grep -Eq '^[[:space:]]*auth[[:space:]]+sufficient[[:space:]]+pam_tid\.so' "$TOUCHID_CONF" 2>/dev/null; then
-    info "Touch ID for sudo already enabled"
-  else
-    if [ ! -f "$TOUCHID_CONF" ] && [ ! -f "$TOUCHID_TEMPLATE" ]; then
-      warn "/etc/pam.d/sudo_local.template missing — your macOS may not support sudo_local; skipping"
-    elif ! sudo_ok "enable Touch ID for sudo"; then
-      :
-    else
-      if [ -f "$TOUCHID_CONF" ]; then
-        backup_dst="$(next_backup_path "$TOUCHID_CONF")"
-        info "Backing up $TOUCHID_CONF -> $backup_dst (will require sudo)"
-        sudo cp -p "$TOUCHID_CONF" "$backup_dst"
-      else
-        info "Creating $TOUCHID_CONF from template (will require sudo)"
-        sudo cp -p "$TOUCHID_TEMPLATE" "$TOUCHID_CONF"
-      fi
-      printf '\n%s\n' 'auth       sufficient     pam_tid.so' | sudo tee -a "$TOUCHID_CONF" > /dev/null
-      sudo chmod 644 "$TOUCHID_CONF"
-      info "Touch ID for sudo enabled — try 'sudo -k && sudo true' to verify"
-    fi
+  info "[dry-run] Would remove the dotfiles pam_tid.so line from $TOUCHID_CONF"
+elif [ -f "$TOUCHID_CONF" ] && grep -qxF "$TOUCHID_LINE" "$TOUCHID_CONF" 2>/dev/null; then
+  if sudo_ok "disable Touch ID for sudo"; then
+    backup_dst="$(next_backup_path "$TOUCHID_CONF")"
+    info "Backing up $TOUCHID_CONF -> $backup_dst and removing pam_tid.so (will require sudo)"
+    sudo cp -p "$TOUCHID_CONF" "$backup_dst"
+    touchid_tmp="$(mktemp)"
+    grep -vxF "$TOUCHID_LINE" "$TOUCHID_CONF" > "$touchid_tmp" || true
+    sudo cp "$touchid_tmp" "$TOUCHID_CONF"
+    sudo chmod 644 "$TOUCHID_CONF"
+    rm -f "$touchid_tmp"
+    info "Touch ID for sudo disabled; sudo asks for the password again"
   fi
 fi
 

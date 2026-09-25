@@ -127,13 +127,13 @@ SH
 }
 
 @test "retirement never follows a Homebrew rename to a current install" {
-  # `brew list --cask docker` succeeds for docker-desktop through the rename
+  # `brew list --cask <old>` succeeds for a renamed install through Homebrew's
   # alias; only the exact installed token may be retired.
   cat > "$TEST_BIN/brew" <<'SH'
 #!/bin/sh
 case "$1 $2 $3" in
-  "list --cask -1") printf '%s\n' docker-desktop; exit 0 ;;
-  "list --cask docker") exit 0 ;;
+  "list --cask -1") printf '%s\n' warp-terminal; exit 0 ;;
+  "list --cask warp") exit 0 ;;
   "list --formula -1") exit 0 ;;
 esac
 if [ "$1" = "uninstall" ]; then
@@ -149,7 +149,31 @@ SH
 
   [ "$status" -eq 0 ]
   [ ! -s "$CALL_LOG" ]
-  [[ "$output" != *"docker"* ]]
+  [[ "$output" != *"warp"* ]]
+}
+
+@test "non-interactive retirement defers Docker Desktop when sudo is unavailable" {
+  cat > "$TEST_BIN/brew" <<'SH'
+#!/bin/sh
+if [ "$1 $2 $3" = "list --cask -1" ]; then
+  printf '%s\n' docker-desktop
+  exit 0
+fi
+if [ "$1 $2" = "uninstall --cask" ]; then
+  printf 'brew %s\n' "$*" >> "$CALL_LOG"
+fi
+exit 1
+SH
+  printf '#!/bin/sh\nexit 1\n' > "$TEST_BIN/sudo"
+  chmod +x "$TEST_BIN/brew" "$TEST_BIN/sudo"
+
+  run env HOME="$TEST_HOME" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=false \
+    NON_INTERACTIVE=true CALL_LOG="$CALL_LOG" PATH="$TEST_BIN:/usr/bin:/bin" \
+    bash "$REPO_ROOT/scripts/retire.sh"
+
+  [ "$status" -eq 0 ]
+  [ ! -s "$CALL_LOG" ]
+  [[ "$output" == *"Deferred Homebrew cask requiring interactive sudo: docker-desktop"* ]]
 }
 
 @test "retirement removes only explicit packages and preserves user OpenCode data" {

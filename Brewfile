@@ -35,12 +35,14 @@ brew "pipx"                     # isolated Python CLI installer (used for twitte
 brew "oven-sh/bun/bun"          # Bun JS runtime — general-purpose JS runtime
 brew "yt-dlp"                   # YouTube/Bilibili/1800+ sites — metadata + subtitle extraction
 brew "code-server"              # VS Code in browser (auto-launched via LaunchAgent)
-brew "docker"                   # docker CLI only (no Docker Desktop). Pair with Rancher Desktop or similar engine on hosts with licensing restrictions.
+brew "docker"                   # docker CLI only (no Docker Desktop); colima below provides the engine
 brew "mas"                      # Mac App Store CLI
 brew "ast-grep"                 # structural code search/rewrite
 brew "awscli"                   # AWS CLI
 brew "colima"                   # container runtime for the docker CLI (no Docker Desktop)
 brew "docker-compose"           # compose plugin for the docker CLI
+brew "docker-buildx"            # buildx plugin (docker build) without Docker Desktop
+brew "docker-credential-helper" # docker-credential-osxkeychain for credsStore without Docker Desktop
 brew "dssim"                    # image similarity metric (visual diffing)
 brew "git-lfs"                  # Git Large File Storage
 brew "go"                       # Go toolchain
@@ -62,7 +64,6 @@ cask "obsidian"
 cask "microsoft-teams"
 cask "discord"
 cask "figma"
-cask "raycast"
 cask "karabiner-elements"
 cask "rectangle"
 cask "cursor"

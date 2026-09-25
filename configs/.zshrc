@@ -33,9 +33,6 @@ source "$ZSH/oh-my-zsh.sh"
 # ── Local bin (early — uv tool installs go here, serena check below needs it) ──
 export PATH="$HOME/.local/bin:$PATH"
 
-# ── Rancher Desktop (optional, Docker CLI replacement) ──
-[ -d "$HOME/.rd/bin" ] && export PATH="$HOME/.rd/bin:$PATH"
-
 # ── nvm ──
 export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"

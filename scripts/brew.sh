@@ -58,4 +58,40 @@ else
   brew bundle "${brew_bundle_args[@]}"
 fi
 
+# ── docker CLI plugins from Homebrew ──
+# Without Docker Desktop, `docker compose` / `docker buildx` resolve only from
+# cliPluginsExtraDirs; Homebrew links both plugins under lib/docker/cli-plugins.
+# Merge the key into ~/.docker/config.json and leave every other key alone.
+docker_plugin_dir="$(brew --prefix 2>/dev/null || echo /opt/homebrew)/lib/docker/cli-plugins"
+if $DRY_RUN; then
+  info "[dry-run] ensure $docker_plugin_dir in ~/.docker/config.json cliPluginsExtraDirs"
+elif [ -d "$docker_plugin_dir" ]; then
+  # Docker Desktop's uninstall leaves ~/.docker/cli-plugins links into the
+  # removed Docker.app; a dangling one shadows the Homebrew plugin of that name.
+  for plugin_link in "$HOME/.docker/cli-plugins"/*; do
+    if [ -L "$plugin_link" ] && [ ! -e "$plugin_link" ]; then
+      case "$(readlink "$plugin_link")" in
+        /Applications/Docker.app/*) rm -f "$plugin_link" && info "Removed dangling Docker Desktop plugin link: $plugin_link" ;;
+      esac
+    fi
+  done
+  python3 - "$HOME/.docker/config.json" "$docker_plugin_dir" <<'PY'
+import json, sys
+from pathlib import Path
+
+path, plugin_dir = Path(sys.argv[1]), sys.argv[2]
+try:
+    config = json.loads(path.read_text()) if path.is_file() and path.read_text().strip() else {}
+except ValueError:
+    print(f"brew: {path} is not valid JSON; leaving it untouched", file=sys.stderr)
+    raise SystemExit(0)
+dirs = config.get("cliPluginsExtraDirs") or []
+if plugin_dir not in dirs:
+    config["cliPluginsExtraDirs"] = [*dirs, plugin_dir]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(config, indent=2) + "\n")
+    print(f"added {plugin_dir} to {path} cliPluginsExtraDirs")
+PY
+fi
+
 info "Homebrew setup done"

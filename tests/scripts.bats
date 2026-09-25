@@ -92,10 +92,10 @@ run_from_dir() {
   run grep -E '[0-9]+/13' "$REPO_ROOT/install.sh"
   [ "$status" -eq 1 ]
 
-  grep -q '1/12 Installing Homebrew' "$REPO_ROOT/install.sh"
-  grep -q '8/12 Setting up Codex CLI' "$REPO_ROOT/install.sh"
-  grep -q '11/12 Configuring orca serve' "$REPO_ROOT/install.sh"
-  grep -q '12/12 Applying company overlay' "$REPO_ROOT/install.sh"
+  grep -q '1/11 Installing Homebrew' "$REPO_ROOT/install.sh"
+  grep -q '8/11 Setting up Codex CLI' "$REPO_ROOT/install.sh"
+  grep -q '10/11 Configuring orca serve' "$REPO_ROOT/install.sh"
+  grep -q '11/11 Applying company overlay' "$REPO_ROOT/install.sh"
 }
 
 @test "codex dry-run does not require codex or create config dir" {
@@ -683,27 +683,6 @@ SH
 }
 
 
-@test "hermes dry-run does not execute version probe" {
-  home="$TMPDIR_TEST/hermes-home"
-  bin="$TMPDIR_TEST/bin"
-  mkdir -p "$home" "$bin"
-  cat > "$bin/hermes" <<'SH'
-#!/bin/sh
-if [ "$1" = "--version" ]; then
-  printf 'hermes --version should not run in dry-run\n' >&2
-  exit 42
-fi
-exit 0
-SH
-  chmod +x "$bin/hermes"
-
-  run env HOME="$home" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=true PATH="$bin:/usr/bin:/bin" bash "$REPO_ROOT/scripts/hermes.sh"
-
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"would skip"* ]]
-  [[ "$output" != *"hermes --version should not run"* ]]
-}
-
 @test "services dry-run does not execute npm or tailscale probes" {
   home="$TMPDIR_TEST/services-home"
   bin="$TMPDIR_TEST/bin"
@@ -902,12 +881,13 @@ SH
   fi
 }
 
-@test "macos Touch ID sudo preserves existing sudo_local" {
-  run grep -F 'sudo tee "$TOUCHID_CONF"' "$REPO_ROOT/scripts/macos.sh"
-  [ "$status" -eq 1 ]
-
-  grep -q 'sudo_local.template' "$REPO_ROOT/scripts/macos.sh"
-  grep -q 'backup' "$REPO_ROOT/scripts/macos.sh"
+@test "macos retires only the dotfiles Touch ID sudo line and keeps a backup" {
+  script="$REPO_ROOT/scripts/macos.sh"
+  ! grep -q 'sudo tee' "$script"
+  ! grep -q 'sudo_local.template' "$script"
+  grep -qF "grep -vxF \"\$TOUCHID_LINE\"" "$script"
+  grep -q 'next_backup_path "$TOUCHID_CONF"' "$script"
+  grep -q 'sudo_ok "disable Touch ID for sudo"' "$script"
 }
 
 @test "services gate LaunchAgents on runtime dependencies" {
@@ -2104,10 +2084,9 @@ PY
 }
 
 @test "README documents actual operational tripwires" {
-  grep -q 'Claude Code operational tripwires, not security controls' "$REPO_ROOT/README.md"
-  grep -q 'Claude Code tripwires' "$REPO_ROOT/README.md"
-  grep -Fq 'do not protect a separate [Codex] `danger-full-access` session' "$REPO_ROOT/README.md"
-  grep -q 'not a security boundary' "$REPO_ROOT/README.md"
+  grep -q 'Agent operational tripwires, not security controls' "$REPO_ROOT/README.md"
+  grep -q 'These tripwires are not a security boundary' "$REPO_ROOT/README.md"
+  grep -Fq 'hook for Bash in Claude (settings) and Codex' "$REPO_ROOT/README.md"
   grep -q 'pretool-guard' "$REPO_ROOT/README.md"
   grep -q 'skill-md-edit-warn' "$REPO_ROOT/README.md"
   grep -q 'permissions.deny' "$REPO_ROOT/README.md"

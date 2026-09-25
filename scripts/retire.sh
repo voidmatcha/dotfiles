@@ -23,7 +23,9 @@ RETIRED_BREW_CASKS=(
   "claude-code"
   "cmux"
   "docker"
+  "docker-desktop"
   "font-meslo-lg-nerd-font"
+  "raycast"
   "warp"
 )
 
@@ -91,7 +93,7 @@ retire_brew_cask() {
     # Docker's cask uninstall removes privileged helpers. A background or
     # non-interactive updater cannot satisfy that password prompt and Homebrew
     # may partially mutate the cask before failing, so defer it atomically.
-    if [ "$cask" = "docker" ] \
+    if { [ "$cask" = "docker" ] || [ "$cask" = "docker-desktop" ]; } \
         && ! sudo_ok "brew uninstall --cask --force $cask"; then
       warn "Deferred Homebrew cask requiring interactive sudo: $cask"
       return 0
@@ -294,6 +296,10 @@ retire_managed_symlink "$HOME/.config/opencode/AGENTS.md" "/configs/AGENTS.md"
 retire_managed_symlink "$HOME/.config/opencode/plugins" "/configs/opencode/plugins"
 retire_managed_symlink "$HOME/.config/ghostty/config" "/configs/ghostty/config"
 retire_managed_symlink "$HOME/.tmux.conf" "/configs/.tmux.conf"
+# Hermes Agent (installed by the retired scripts/hermes.sh): its launcher link
+# first, then the ~/.hermes checkout + venv, both moved recoverably.
+retire_managed_symlink "$HOME/.local/bin/hermes" "/.hermes/hermes-agent/venv/bin/hermes"
+retire_path "$HOME/.hermes"
 retire_managed_symlink "$HOME/.claude/commands/orchestrate.md" "/configs/commands/orchestrate.md"
 retire_managed_symlink "$HOME/.claude/hooks/skill-eval.sh" "/configs/hooks/skill-eval.sh"
 retire_managed_symlink "$HOME/.claude/hooks/suggest-compact.sh" "/configs/hooks/suggest-compact.sh"
