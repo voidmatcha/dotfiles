@@ -391,8 +391,9 @@ class LlmwikiCaptureTest(unittest.TestCase):
             (state / "state.json").write_text(json.dumps(blob), encoding="utf-8")
         if bindings is not None:
             (state / "bindings.ndjson").write_text(bindings, encoding="utf-8")
-        if vault is not None:
-            (state / "config.toml").write_text(f'vault = "{vault}"\n', encoding="utf-8")
+        # Never fall through to the real default vault in the user's home.
+        vault = vault if vault is not None else Path(d) / "no-vault"
+        (state / "config.toml").write_text(f'vault = "{vault}"\n', encoding="utf-8")
         plist_path = Path(d) / "com.user.llmwiki.plist"
         if plist:
             plist_path.write_text("x", encoding="utf-8")

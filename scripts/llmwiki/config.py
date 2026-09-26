@@ -42,7 +42,17 @@ def home() -> Path:
     return Path(os.environ.get("LLMWIKI_HOME", Path.home() / ".local/share/llmwiki"))
 
 
-DEFAULT_VAULT = Path.home() / "Documents/llmwiki"
+# Not under ~/Documents: macOS privacy (TCC) protects it, and a LaunchAgent that
+# opens it blocks in the kernel until someone answers a consent prompt.
+DEFAULT_VAULT = Path.home() / "Projects/llmwiki"
+LEGACY_VAULT = Path.home() / "Documents/llmwiki"
+
+
+def default_vault() -> Path:
+    """The default, or the pre-move location while that is the only one on disk."""
+    if not DEFAULT_VAULT.exists() and LEGACY_VAULT.is_dir():
+        return LEGACY_VAULT
+    return DEFAULT_VAULT
 
 
 def vault(home_dir: Path | None = None) -> Path:
@@ -66,7 +76,7 @@ def vault(home_dir: Path | None = None) -> Path:
         configured = load(home_dir).vault
         if configured:
             return _anchor(Path(configured).expanduser(), home_dir)
-    return DEFAULT_VAULT
+    return default_vault()
 
 
 def _anchor(path: Path, home_dir: Path | None) -> Path:

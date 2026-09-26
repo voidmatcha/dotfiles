@@ -69,7 +69,7 @@ CONFIG_SEED = """# llmwiki 설정. 스펙 5.4 참조.
 #   볼트                     GEN 마커 밖에 직접 쓴 글, tasks/ 의 태스크 페이지
 # GEN 영역은 events 에서 다시 만들어지지만 나머지는 볼트에만 있다.
 
-# 볼트(생성된 페이지)가 놓일 곳. 비우면 ~/Documents/llmwiki.
+# 볼트(생성된 페이지)가 놓일 곳. 비우면 ~/Projects/llmwiki (없고 ~/Documents/llmwiki 만 있으면 그곳).
 # 여기서 정해야 CLI, 훅, launchd 가 같은 답을 본다 - 셸 환경변수로 바꾸면
 # 훅과 야간 작업이 그것을 보지 못해 볼트가 둘로 갈라진다.
 vault = ""

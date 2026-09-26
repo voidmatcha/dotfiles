@@ -215,7 +215,9 @@ def _llmwiki_vault(state: Path) -> Path | None:
             m = re.match(r'\s*vault\s*=\s*"([^"]*)"', line)
             if m and m.group(1):
                 return anchored(m.group(1))
-    return Path.home() / "Documents/llmwiki"
+    # Mirrors llmwiki.config.default_vault().
+    default, legacy = Path.home() / "Projects/llmwiki", Path.home() / "Documents/llmwiki"
+    return legacy if not default.exists() and legacy.is_dir() else default
 
 
 def _binding_task_ids(path: Path) -> set[str]:
