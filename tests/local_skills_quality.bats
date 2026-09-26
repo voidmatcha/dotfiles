@@ -18,7 +18,7 @@ teardown() {
 }
 
 @test "bundled executable skills document cwd-independent script resolution" {
-  for skill in context-check session-feedback-audit worktree-open; do
+  for skill in context-check session-feedback-audit worktree-open project-gist; do
     file="$REPO_ROOT/plugins/local-skills/skills/$skill/SKILL.md"
     grep -q 'SKILL_DIR=' "$file"
     ! grep -Eq 'python3 (plugins/local-skills|scripts/)' "$file"
@@ -30,7 +30,8 @@ teardown() {
   for script in \
     "$REPO_ROOT/plugins/local-skills/skills/context-check/scripts/context_check.py" \
     "$REPO_ROOT/plugins/local-skills/skills/session-feedback-audit/scripts/analyze_session_feedback_jsonl.py" \
-    "$REPO_ROOT/plugins/local-skills/skills/worktree-open/scripts/worktree_open.py"; do
+    "$REPO_ROOT/plugins/local-skills/skills/worktree-open/scripts/worktree_open.py" \
+    "$REPO_ROOT/plugins/local-skills/skills/project-gist/scripts/project_gist.py"; do
     run python3 "$script" --help
     [ "$status" -eq 0 ]
   done

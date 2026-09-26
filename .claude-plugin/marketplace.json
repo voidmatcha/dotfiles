@@ -10,7 +10,7 @@
     {
       "name": "local-skills",
       "description": "Local skills bundle for dotfiles verification, usage audits, worktree links, private local preview servers, work-scope safety, context/cache checks, source provenance, agent-reach (public web/research/social/career/dev/video search routing).",
-      "version": "0.1.25",
+      "version": "0.1.26",
       "author": {
         "name": "YONGJAE LEE",
         "url": "https://github.com/voidmatcha"

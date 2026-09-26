@@ -16,7 +16,8 @@ safety, and routing here; open this dotfiles repo's `README.md` for detailed com
   identity-specific `agent-browser` profiles, never hosted readers, daily Chrome, or an
   always-open debug port; use social sites at human pace.
 - Keep <10 enabled MCP servers and <80 active tools per project; disable unused servers per project, not globally.
-- Do not create stray top-level Markdown files. Private `*.local.md` overrides
+- Do not create stray top-level Markdown files; a repo's working docs (plans, notes,
+  handoffs) go to its gist via `project-gist`. Private `*.local.md` overrides
   require a tracked contract and cannot weaken safety or verification rules.
 - Verify material external facts at the research source; treat subagent output as a draft until its cited evidence is checked.
 
@@ -35,9 +36,8 @@ safety, and routing here; open this dotfiles repo's `README.md` for detailed com
   edits run the project's checks (`pyright`, `tsc --noEmit`, `shellcheck`, Java build).
 - Route public web research through `agent-reach`; it owns source selection and
   bot-wall escalation. Use `context-check` for session pressure.
-- Checking or reviewing an English-to-Korean translation or a Korean rewrite uses
-  `gyojeong` when installed (it comes from its own repo, not this setup);
-  plain translation needs no skill.
+- Reviewing an English-to-Korean translation or Korean rewrite uses `gyojeong` when
+  installed (own repo, not this setup); plain translation needs no skill.
 - Give local-server links (dev server, preview, report) as the tailnet URL (`*.ts.net`), not `localhost`, when Tailscale is up.
 
 ## Identity boundaries
