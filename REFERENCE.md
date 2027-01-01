@@ -298,9 +298,10 @@ security add-generic-password -U -a "$(id -un)" -s io.voidmatcha.dotfiles.bitwar
 Provision personal entries in Bitwarden before enrollment. The setup command
 only reads the vault. A missing binding or denied lookup stops the consumer.
 
-Use `gemini-tts take.wav "Hello"` for voice and `with-exa claude` for a personal
-session needing Exa. Both require the personal Git include and reject the work
-include. Plain Claude and Codex use native logins. Keep company access in the
+Claude Code fetches its Exa key at connection time through `with-exa --mcp-headers`,
+including in T3. Use `gemini-tts take.wav "Hello"` for voice and `with-exa COMMAND` for
+other tools needing Exa. All require the personal Git include and reject the work
+include, based on the session directory. Plain Claude and Codex use native logins. Keep company access in the
 company overlay. Never export the machine token globally.
 Use `gh auth login`, `codex login`, the browser's X profile and `rdt login`
 for provider-owned sessions. Keep Jira and Confluence read-only.

@@ -3,6 +3,7 @@ import importlib.util
 import json
 from pathlib import Path
 from types import SimpleNamespace as Obj
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -92,6 +93,38 @@ class Bindings(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 secrets.lookup("EXA_API_KEY")
             fetch.assert_not_called()
+
+    def test_mcp_headers_check_the_session_directory(self):
+        with patch.object(secrets, "session_directory", return_value="/work/repo"), \
+                patch.object(secrets, "personal_context", return_value=False) as context, \
+                patch.object(secrets, "lookup") as lookup, patch("builtins.print") as output:
+            secrets.exa_headers()
+            context.assert_called_once_with("/work/repo")
+            lookup.assert_not_called()
+            # An error would make Claude Code fall back to anonymous Exa.
+            output.assert_called_with('{"x-api-key": "blocked"}')
+            context.return_value = True
+            lookup.side_effect = RuntimeError()
+            secrets.exa_headers()
+            output.assert_called_with('{"x-api-key": "blocked"}')
+            lookup.side_effect = None
+            lookup.return_value = "example"
+            secrets.exa_headers()
+            output.assert_called_with('{"x-api-key": "example"}')
+
+    @unittest.skipUnless(sys.platform == "darwin", "uses macOS lsof")
+    def test_session_directory_skips_the_config_directory(self):
+        with tempfile.TemporaryDirectory() as session, tempfile.TemporaryDirectory() as config:
+            # The outer process stands in for Claude Code, the shell for its helper.
+            code = ("import sys;sys.path.insert(0,sys.argv[1]);"
+                    "from lib import personal_secrets as s;print(s.session_directory())")
+            outer = "import subprocess,sys;subprocess.run(sys.argv[2:],cwd=sys.argv[1],check=True)"
+            result = subprocess.run(
+                [sys.executable, "-c", outer, config, "/bin/sh", "-c", '"$@"; exit $?', "sh",
+                 sys.executable, "-c", code, str(SCRIPTS)],
+                cwd=session, capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(Path(result.stdout.strip()).resolve(), Path(session).resolve())
 
     def test_optional_jira_does_not_require_vault_writes(self):
         self.records[:] = [r for r in self.records if r.key != "ZEPPELIN_JIRA_ACCESS_TOKEN"]
