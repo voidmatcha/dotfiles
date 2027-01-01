@@ -9,11 +9,14 @@ shell tools and macOS preferences.
 Run as your regular user with [Homebrew](https://brew.sh) installed.
 
 ```sh
-brew install voidmatcha/tap/dotfiles && dotfiles-setup
+brew tap voidmatcha/setup https://github.com/voidmatcha/dotfiles
+brew install dotfiles
+dotfiles-setup
 ```
 
-To preview setup, append `--dry-run` to the command. This still installs the
-launcher and clones `~/dotfiles`. Keep the checkout in place for linked settings.
+Use `dotfiles-setup --dry-run` to preview changes. It still clones `~/dotfiles`.
+Keep that checkout in place for linked settings. See [tap migration](REFERENCE.md#homebrew-tap)
+if you used the old tap or Homebrew asks for trust.
 
 ## Existing checkout
 

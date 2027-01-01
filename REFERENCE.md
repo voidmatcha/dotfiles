@@ -452,12 +452,32 @@ plugins/local-skills/skills/local-preview-server/scripts/local-preview-server.sh
 plugins/local-skills/skills/local-preview-server/scripts/local-preview-server.sh stop --port 8377
 ```
 
-## Publish the tap
+## Homebrew tap
 
-Edit the [formula template](Formula/dotfiles.rb) and [launcher](scripts/dotfiles-setup)
-here. The [tap workflow](https://github.com/voidmatcha/homebrew-tap/actions/workflows/sync.yml)
-checks the `main` branch hourly and supports manual runs.
-It publishes a version pinned to that commit and verifies the launcher checksum.
+The [formula](Formula/dotfiles.rb) lives in this repository. Register it as
+`voidmatcha/setup` with the explicit URL in the [installation guide](README.md).
+If Homebrew requests trust, review the formula, then run
+`brew trust --formula voidmatcha/setup/dotfiles` and retry the install.
+
+To migrate an old `voidmatcha/tap` installation, replace only the launcher.
+Your linked checkout stays in place.
+
+```sh
+brew tap voidmatcha/setup https://github.com/voidmatcha/dotfiles
+brew uninstall voidmatcha/tap/dotfiles
+brew untap voidmatcha/tap
+brew install dotfiles
+dotfiles-setup --help
+```
+
+For an existing setup, run `./update.sh --check` in `~/dotfiles` before applying
+updates. A new install checks out the pinned commit on a local `main` branch
+that tracks `origin/main`. The launcher refuses a modified or mismatched checkout.
+
+To release a launcher, commit [the script](scripts/dotfiles-setup) first. Pin
+that commit in the formula URL, update the version and SHA-256, then run
+`brew test voidmatcha/setup/dotfiles` after installation. Routine dotfiles
+updates need no new launcher release.
 
 ## Verification
 

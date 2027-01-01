@@ -23,6 +23,7 @@
   [[ "$output" == *"true --dry-run"* ]]
   [ "$(git -C "$DOTFILES_DIR" rev-parse HEAD)" = "$pin" ]
   [ "$(git -C "$DOTFILES_DIR" rev-parse --abbrev-ref '@{u}')" = origin/main ]
+  [ "$(git -C "$DOTFILES_DIR" branch --show-current)" = main ]
   touch "$DOTFILES_DIR/local"
   run bash "$launcher" --dry-run
   [ "$status" -eq 1 ]

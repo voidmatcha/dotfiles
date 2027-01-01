@@ -24,7 +24,7 @@ fi
 
 if [[ ! -e "$target" ]]; then
   git clone --branch main --single-branch --no-checkout --no-recurse-submodules -- "$repo" "$target"
-  git -C "$target" checkout -b dotfiles-setup "$revision"
+  git -C "$target" checkout -B main "$revision"
   git -C "$target" branch --set-upstream-to=origin/main
 fi
 

@@ -2962,7 +2962,9 @@ RUBY
 }
 
 @test "README links the reference and shows the published tap command" {
-  grep -Fq 'brew install voidmatcha/tap/dotfiles && dotfiles-setup' "$REPO_ROOT/README.md"
+  grep -Fxq 'brew tap voidmatcha/setup https://github.com/voidmatcha/dotfiles' "$REPO_ROOT/README.md"
+  grep -Fxq 'brew install dotfiles' "$REPO_ROOT/README.md"
+  grep -Fxq 'dotfiles-setup' "$REPO_ROOT/README.md"
   grep -Fq '(REFERENCE.md)' "$REPO_ROOT/README.md"
   [ -s "$REPO_ROOT/REFERENCE.md" ]
   [ -x "$REPO_ROOT/scripts/dotfiles-setup" ]
