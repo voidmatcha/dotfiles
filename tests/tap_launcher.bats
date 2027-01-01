@@ -29,3 +29,12 @@
   [ "$status" -eq 1 ]
   [ -f "$DOTFILES_DIR/local" ]
 }
+
+@test "the setup tap ships a pinned launcher and installs the same revision" {
+  formula="$BATS_TEST_DIRNAME/../Formula/dotfiles.rb"
+  pin=$(sed -n 's|.*dotfiles/\([0-9a-f]\{40\}\)/scripts/dotfiles-setup.*|\1|p' "$formula")
+  [ "${#pin}" -eq 40 ]
+  grep -Fq "\"__DOTFILES_REVISION__\", \"$pin\"" "$formula"
+  expected=$(shasum -a 256 "$BATS_TEST_DIRNAME/../scripts/dotfiles-setup" | cut -d' ' -f1)
+  grep -Fq "sha256 \"$expected\"" "$formula"
+}
