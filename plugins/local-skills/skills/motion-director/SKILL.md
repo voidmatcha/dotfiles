@@ -39,6 +39,7 @@ Pick one time source and one exporter per film. Treat the Barty-Bart skills as a
 
 - For staged tweens read [GSAP core](references/gsap-core/guide.md) and [timelines](references/gsap-timeline/guide.md). Keep the timeline paused for offline capture.
 - For depth, camera moves or material lighting read [Three.js fundamentals](../threejs-fundamentals/SKILL.md). Add [Three.js animation](../threejs-animation/SKILL.md) for clips or rigs. Keep animation loops for interactive playback only.
+- For clay, plush, fur or other soft 3D characters read [Blender film](../blender-film/SKILL.md). Stay with Three.js for PS1 and toon looks or quick iteration.
 - For Remotion use @remotion/gsap useGsapTimeline only for supported DOM and SVG tweens. Avoid callback state, plugin-driven scrolling and plain object targets in that hook. Use the composition frame and fps for numeric state, with the installed Remotion 3D guidance for ThreeCanvas. Prefer frame-derived props. For existing HyperFrames projects use its seek adapters. Let the host render and export. Never start a second renderer on the same canvas.
 - For standalone HTML use the project's absolute seek time in seconds. When combining GSAP and Three.js, bundle [seek-scene.mjs](scripts/seek-scene.mjs) with the project. Assign its returned function to window.draw or window.seek as required by the chosen renderer. Supply a paused GSAP timeline, optional Three.js mixers, a renderer, scene and camera. Set up assets and lights once before capture.
 

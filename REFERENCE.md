@@ -222,6 +222,7 @@ Local skills turn recurring session decisions into named, checkable procedures. 
 | Create a continuous explainer. | [`explainer-engaging`](plugins/local-skills/skills/explainer-engaging/SKILL.md) | Follow one object through a single take. |
 | Create a short teaser. | [`explainer-high-energy`](plugins/local-skills/skills/explainer-high-energy/SKILL.md) | Time kinetic type and cuts to the beat. |
 | Set up a Three.js scene. | [`threejs-fundamentals`](plugins/local-skills/skills/threejs-fundamentals/SKILL.md) | Configure the camera, scene and renderer. |
+| Make a clay or plush 3D video or image. | [`blender-film`](plugins/local-skills/skills/blender-film/SKILL.md) | Script characters, check stills and render films, loops or thumbnails in headless Blender. |
 | Animate a Three.js scene. | [`threejs-animation`](plugins/local-skills/skills/threejs-animation/SKILL.md) | Control keyframes, clips and mixers. |
 | Review a change, stress-test assumptions and recheck findings. | [`review-loop`](plugins/local-skills/skills/review-loop/SKILL.md) | Keep failure evidence, healthy controls and remaining gaps separate. |
 | Reassess a recommendation before acting on it. | [`bet-your-life`](plugins/local-skills/skills/bet-your-life/SKILL.md) | Weigh the strongest objection and explain what would change the decision. |
@@ -383,7 +384,7 @@ Some local sessions intentionally run with broad filesystem permissions. These t
 
 | Guard | Surface | Catches |
 | --- | --- | --- |
-| [`pretool-guard`](configs/hooks/pretool-guard.sh) | `PreToolUse` hook for Bash in Claude (settings) and Codex (`~/.codex/hooks.json`, registered by `scripts/codex.sh`). Antigravity runs it for `run_command` through [an adapter](configs/hooks/antigravity-pretool-guard.py). Fails closed when it cannot inspect a command. | Force pushes, `git reset --hard`, recursive deletes of `/` or the home directory, `.env` reads, and downloads piped into a shell. |
+| [`pretool-guard`](configs/hooks/pretool-guard.sh) | `PreToolUse` hook for Bash in Claude (settings) and Codex (`~/.codex/hooks.json`, registered by `scripts/codex.sh`). Antigravity runs it for `run_command` through [an adapter](configs/hooks/antigravity-pretool-guard.py). Fails closed when it cannot inspect a command, but lets the call through when the hook input is empty or does not arrive within 5 seconds. Needs no temporary files, so it keeps working on a full disk. Text written to `.md`, `.rst` or `.txt` files, `pgrep` patterns and `.env` exclusions count as data. | Force pushes, `git reset --hard`, recursive deletes of `/` or the home directory, `.env` reads, and downloads piped into a shell. |
 | `permissions.deny` | [`configs/claude-settings.json`](configs/claude-settings.json) | Known secret paths and risky hosted-tool surfaces in Claude Code. |
 
 ## Safety and local previews

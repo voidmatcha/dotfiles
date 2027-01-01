@@ -36,7 +36,13 @@ if [ -n "${LLMWIKI_PYTHON_CANDIDATES:-}" ]; then
   # shellcheck disable=SC2086  # the override is split on purpose
   set -- $LLMWIKI_PYTHON_CANDIDATES
 else
-  set -- "$HOME/.pyenv/shims/python3" /opt/homebrew/bin/python3 \
+  # A pyenv shim costs 0.3-0.5 s per start on a busy machine and this hook starts
+  # Python three times. Go straight to the version the shim would pick, and keep
+  # the shim for setups where that path does not exist.
+  pyenv_version=
+  [ -r "$HOME/.pyenv/version" ] && read -r pyenv_version < "$HOME/.pyenv/version"
+  set -- "$HOME/.pyenv/versions/$pyenv_version/bin/python3" \
+         "$HOME/.pyenv/shims/python3" /opt/homebrew/bin/python3 \
          /usr/local/bin/python3 python3
 fi
 for c in "$@"; do

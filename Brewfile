@@ -64,6 +64,7 @@ cask "t3-code" if (HOMEBREW_PREFIX/"Caskroom/t3-code").directory? || !File.direc
 cask "t3-code-cli" if (HOMEBREW_PREFIX/"Caskroom/t3-code-cli").directory? || !File.executable?(File.expand_path("~/.local/bin/t3"))
 cask "agentsview"                # local session browser; backup copy of Claude/Codex sessions (llmwiki archive-sync)
 cask "keka"                     # file archiver
+cask "blender"                   # headless 3D renders for the blender-film skill
 cask "antigravity"               # Google Antigravity desktop app
 
 # ── VS Code extensions ──

