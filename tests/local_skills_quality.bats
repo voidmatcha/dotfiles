@@ -74,6 +74,9 @@ for path in sorted((root / "skills").rglob("*")):
     text = path.read_text(encoding="utf-8", errors="ignore")
     if path.name == "SKILL.md" and text.startswith("---\n"):
         _, _, text = text.split("---\n", 2)
+    # This localized direction is sent to the Korean speech model.
+    if relative.as_posix() == "motion-director/scripts/gemini-tts.py":
+        text = text.replace("자연스러운 한국어 일상 대화. 과장 없이 담담하게.", "", 1)
     assert not hangul.search(text), f"unexpected Korean prose: {relative}"
 
 for manifest in (root / ".claude-plugin/plugin.json", root / ".codex-plugin/plugin.json"):
