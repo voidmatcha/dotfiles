@@ -140,7 +140,7 @@ def _linker(src_root: Path, prev_root: Path | None):
                 a, b = Path(src).stat(), old.stat()
                 if (a.st_size == b.st_size and a.st_mtime_ns == b.st_mtime_ns
                         and _same_content(Path(src), old)):
-                    Path(dst).hardlink_to(old)
+                    os.link(old, dst)
                     return dst
             except OSError:
                 pass

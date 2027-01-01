@@ -23,7 +23,7 @@ from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
 from pathlib import Path
 
-from scripts.llmwiki import config, digest, native_ingest, store, tasks
+from scripts.llmwiki import config, digest, evidence, native_ingest, store, tasks
 
 AGENTSVIEW = Path.home() / ".agentsview" / "sessions.db"
 WORKSPACE = Path.home() / ".local/share/agent-workspace/workspace.db"
@@ -56,11 +56,6 @@ def _write(path: Path, data: bytes) -> None:
 
 def read_digest(path: Path) -> dict:
     return json.loads(gzip.decompress(path.read_bytes()))
-
-
-def _sha256(path: Path) -> str:
-    with path.open("rb") as fh:
-        return hashlib.file_digest(fh, "sha256").hexdigest()
 
 
 def _connect(path: Path) -> sqlite3.Connection:
@@ -221,7 +216,7 @@ def _digest_one(job: dict) -> dict:
         origin = {"kind": "agentsview", "id": job["session"], "path": job["source"]}
     else:
         path = Path(job["source"])
-        sha = _sha256(path)
+        sha = evidence.digest(path)
         reader = digest.claude_entries if job["harness"] == "claude" else digest.codex_entries
         made = digest.digest(reader(path))
         want = _expected(path, job["harness"])

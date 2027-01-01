@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 BASE = Path(__file__).parents[1] / "scripts" / "llmwiki"
 
@@ -78,7 +79,9 @@ class LinterTest(unittest.TestCase):
             for folder in ("tmp/clone/docs", "library/tmp"):
                 (vault / folder).mkdir(parents=True)
                 (vault / folder / "bad.md").write_text(bad, encoding="utf-8")
-            errors, _ = LT.run(Path(d) / "h", vault, CFG.Config())
+            # Exercise directory selection even when the optional YAML parser is absent.
+            with patch.object(LT, "_strict_ok", side_effect=lambda text: text != bad):
+                errors, _ = LT.run(Path(d) / "h", vault, CFG.Config())
             self.assertFalse(any("tmp/clone" in error for error in errors))
             # Only the vault's own top-level tmp/ is skipped.
             self.assertTrue(any("library/tmp/bad.md" in error for error in errors))
