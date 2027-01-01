@@ -11,6 +11,8 @@ Start with the one change a viewer should remember. Infer a sensible duration, a
 
 Default new code-driven product films to React and Remotion with the [production and scene QA workflow](references/remotion.md). Respect a requested engine or existing project. Keep the storyboard and motion ideas from the selected treatment, translating them to frame-driven React components. Retain the HTML workflow for existing canvas cuts and explicit HTML requests.
 
+For narration or dialogue, default to Gemini 3.8 Flash TTS with [the local runner](scripts/gemini-tts.py). Respect silent briefs and explicit voice choices. Send only cleared scripts to the hosted API. Use the personal Bitwarden binding in a personal Git context. Never include keys in prompts, files or logs.
+
 Choose the treatment from the story. For a Barty-Bart request without a named style, use the brief to select one.
 
 - [Default](../explainer-default/SKILL.md) for a 45–90s product walkthrough with quiet UI close-ups.

@@ -25,11 +25,6 @@ fpath+=${ZSH_CUSTOM:-${ZSH:-~/.oh-my-zsh}/custom}/plugins/zsh-completions/src
 
 source "$ZSH/oh-my-zsh.sh"
 
-# dotfiles-owned completions are installed under ~/.local/share rather than
-# mixed into Homebrew or Oh My Zsh plugin directories.
-[ -r "$HOME/.local/share/zsh/site-functions/_dotfiles-auth" ] && \
-  source "$HOME/.local/share/zsh/site-functions/_dotfiles-auth"
-
 # ── Local bin (early — uv tool and native installers put binaries here) ──
 export PATH="$HOME/.local/bin:$PATH"
 
@@ -59,40 +54,8 @@ command -v atuin &>/dev/null && eval "$(atuin init zsh --disable-up-arrow)"
 # ── direnv ──
 command -v direnv &>/dev/null && eval "$(direnv hook zsh)"
 
-# Keep API and MCP credentials process-scoped. Git-local
-# `dotfiles.authProfile` selects personal-ro/work-ro; work-rw stays explicit.
-# Claude runs with its own system prompt; bypass the wrapper with `command claude`.
-if command -v claude &>/dev/null; then
-  claude() {
-    local claude_bin
-    claude_bin="$(whence -p claude)"
-    if command -v dotfiles-auth &>/dev/null; then
-      dotfiles-auth run auto -- "$claude_bin" "$@"
-    else
-      "$claude_bin" "$@"
-    fi
-  }
-fi
-
-# Keep API and MCP credentials process-scoped for Codex too. Git-local
-# `dotfiles.authProfile` selects personal-ro/work-ro; work-rw stays explicit.
-if command -v codex &>/dev/null; then
-  codex() {
-    local codex_bin
-    codex_bin="$(whence -p codex)"
-    if command -v dotfiles-auth &>/dev/null; then
-      dotfiles-auth run auto -- "$codex_bin" "$@"
-    else
-      "$codex_bin" "$@"
-    fi
-  }
-fi
-
-# ── Legacy user-local secrets (migration compatibility) ──
-# New MCP/API credentials belong in macOS Keychain through dotfiles-auth.
-# Keep loading the old file until `dotfiles-auth status` shows each replacement
-# stored; then remove the legacy declaration instead of adding new ones here.
-[ -f "$HOME/.dev.secrets.env" ] && . "$HOME/.dev.secrets.env"
+# Native agent logins. Use with-exa explicitly for personal Exa access.
+# Personal API keys are resolved per service, never sourced at shell startup.
 
 # ── Company-local secrets (optional) ──
 # Loaded if present; managed by the company overlay (see dotfiles/company/).

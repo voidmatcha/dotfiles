@@ -48,7 +48,7 @@ Claude and Codex share these rules. See this dotfiles repo's `README.md` for com
 
 ## Identity boundaries
 
-- Locate credential ownership with `dotfiles-auth catalog`; never search secret files or print values.
+- Resolve personal API ownership from `configs/secrets.json` in dotfiles. Use service-specific Bitwarden consumers. Keep native OAuth, browser sessions and company credentials separate. Never search secret files, list secret values or print keys.
 - Route Figma, Zeplin, and Atlassian by cwd/account; never fall back from missing work credentials to personal ones.
 - Keep Atlassian access read-only unless the user explicitly requests a change. Use only the identity assigned to the project.
 - Resolve the target `cloudId`, Jira project, or Confluence space before writes. On auth failure, fail closed instead of trying another token or identity.

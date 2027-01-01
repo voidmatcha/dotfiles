@@ -266,11 +266,9 @@ for tool_pkg in "twitter-cli" "rdt-cli"; do
 done
 
 # Initial browser-login flow — interactive, must be run by the user manually.
-# Keep the reminder behind the unified auth entry point rather than teaching
-# each provider's storage details here.
 if ! $DRY_RUN; then
   if command -v rdt &>/dev/null && [ ! -f "$HOME/.config/rdt-cli/credential.json" ]; then
-    warn "Social browser login is incomplete — run: dotfiles-auth setup social"
+    warn "Social browser login is incomplete — run: rdt login"
   fi
 fi
 

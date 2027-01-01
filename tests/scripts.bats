@@ -452,13 +452,8 @@ SH
 @test "zshrc agent entrypoint keeps Claude's own system prompt" {
   zshrc="$REPO_ROOT/configs/.zshrc"
 
-  # claude(): auth-profile routing to the resolved binary (with a direct
-  # fallback when dotfiles-auth is unavailable). Replacing Claude Code's system
-  # prompt (the old serena override) dropped its environment block.
-  ! grep -q 'serena' "$zshrc"
-  ! grep -q -- '--system-prompt' "$zshrc"
-  grep -q 'claude_bin="$(whence -p claude)"' "$zshrc"
-  grep -q 'dotfiles-auth run auto -- "$claude_bin" "$@"' "$zshrc"
+  run grep -E -- '--system-prompt|^  (claude|codex)\(\)' "$zshrc"
+  [ "$status" -eq 1 ]
 
   # No proxy wrapper entrypoints remain on the agent launch path.
   ! grep -q 'claudeh' "$zshrc"
@@ -931,14 +926,14 @@ SH
   grep -qxF '.ui-re-continuation/' "$REPO_ROOT/.gitignore"
 }
 
-@test "install routes social browser sessions through dotfiles-auth" {
+@test "install keeps social browser sessions native" {
   run grep -F 'command -v bird' "$REPO_ROOT/install.sh"
   [ "$status" -eq 1 ]
 
   run grep -F 'bird login' "$REPO_ROOT/install.sh"
   [ "$status" -eq 1 ]
 
-  grep -q 'dotfiles-auth setup social' "$REPO_ROOT/install.sh"
+  grep -q 'rdt login' "$REPO_ROOT/install.sh"
   grep -q '.config/rdt-cli/credential.json' "$REPO_ROOT/scripts/dev.sh"
 
   run grep -F '.config/rdt-cli/cookies.json' "$REPO_ROOT/install.sh"
@@ -2316,10 +2311,6 @@ PY
   home="$TMPDIR_TEST/claude-redact-home"
   bin="$TMPDIR_TEST/claude-redact-bin"
   mkdir -p "$home" "$bin"
-  cat > "$home/.dev.secrets.env" <<'EOF'
-FIGMA_API_KEY=FIGMA_SECRET_SHOULD_NOT_PRINT
-EXA_API_KEY=EXA_SECRET_SHOULD_NOT_PRINT
-EOF
   cat > "$bin/claude" <<'SH'
 #!/bin/sh
 [ "$1" = "--version" ] && { echo "claude-test"; exit 0; }
@@ -2327,7 +2318,7 @@ exit 0
 SH
   chmod +x "$bin/claude"
 
-  run env HOME="$home" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=true PATH="$bin:$PATH" bash "$REPO_ROOT/scripts/claude.sh"
+  run env FIGMA_API_KEY=FIGMA_SECRET_SHOULD_NOT_PRINT EXA_API_KEY=EXA_SECRET_SHOULD_NOT_PRINT HOME="$home" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=true PATH="$bin:$PATH" bash "$REPO_ROOT/scripts/claude.sh"
 
   [ "$status" -eq 0 ]
   [[ "$output" == *"exa"* ]]
@@ -2647,6 +2638,7 @@ SH
 
   [ "$status" -eq 0 ]
   [[ "$output" == *"dotfiles health snapshot"* ]]
+  [[ "$output" == *"Bitwarden CLI missing"* ]]
   [[ "$output" == *"gitleaks:"* ]]
   [[ "$output" == *"summary:"* ]]
 }

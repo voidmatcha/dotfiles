@@ -270,75 +270,55 @@ Claude setup also removes the repository's explicit retired user-scope MCP
 allowlist, including `chrome-devtools`, `figma-developer-mcp` and `zeplin`, on older
 machines. It does not prune unknown or independently managed MCP registrations.
 
-Credentials stay outside Git and should not be copied into every client config.
-`dotfiles-auth` centralizes browser login, macOS Keychain storage, safe status
-checks, repository routing, and process-scoped injection:
+### Personal secrets on macOS
+
+The source of service names is [configs/secrets.json](configs/secrets.json).
+Run `bash scripts/install-bws.sh` for the standalone bindings or use the normal
+install. This installs the pinned [Bitwarden CLI](https://bitwarden.com/help/secrets-manager-cli/)
+for Secrets Manager and links the consumers. Each Mac needs its own machine account.
+The current setup targets Bitwarden US.
+
+1. In the intended personal organization, enable Secrets Manager. Create
+   `personal-tools` and `motion`. Give this Mac read access to those two projects.
+2. Run `uv run --script scripts/setup-secrets.py ORG_UUID --register` from the checkout.
+   Supply the organization UUID and enter this Mac's reader token at the hidden
+   Keychain prompt. An existing reader is reused. Normal installs never prompt.
+3. Enrollment verifies remote reads and writes only IDs to
+   `~/.config/dotfiles/bitwarden.json`. Each lookup reads the current value.
+   Run `./scripts/doctor.sh` to check the CLI, index and Keychain item locally.
+   Repeat enrollment after recreating a record. Updating its value in place needs no setup.
+
+To rotate a machine reader, use the hidden prompt below and repeat enrollment.
+Never append a token after `-w`.
 
 ```bash
-dotfiles-auth status
-dotfiles-auth catalog                # names, routes, bindings, and stores; no values
-dotfiles-auth setup all               # all OAuth flows + token-management pages
-dotfiles-auth setup personal          # gh, Codex, Figma, Atlassian browser login
-dotfiles-auth setup social            # X/Twitter, Reddit browser sessions
-dotfiles-auth set all                 # personal + work-read credentials
-dotfiles-auth register sentry SENTRY_AUTH_TOKEN work-ro
-dotfiles-auth set sentry              # Keychain owns the hidden one-time prompt
-dotfiles-auth profile set work-ro     # writes only to this repo's .git/config
-dotfiles-auth run work-ro -- sentry-cli info
-dotfiles-auth run work-rw -- codex    # RW credentials remain command-scoped
+security add-generic-password -U -a "$(id -un)" -s io.voidmatcha.dotfiles.bitwarden -w
 ```
 
-Zsh completion covers commands, setup scopes, profiles, and registered
-environment-token names. Restart the terminal or run `source ~/.zshrc` after
-installation, then use `dotfiles-auth <TAB>`; completion reads only the safe
-`catalog` metadata and never retrieves Keychain values.
+Provision personal entries in Bitwarden before enrollment. The setup command
+only reads the vault. A missing binding or denied lookup stops the consumer.
 
-`setup all`, `setup personal`, and `setup work` open the official Figma,
-Zeplin, and Atlassian token-management pages after the supported OAuth flows.
-Confirm the active browser account before generating a personal or work token;
-the command opens an allowlisted page but never reads browser storage or copies
-cookies. A failed browser launch is reported without aborting the other login
-flows.
+Use `gemini-tts take.wav "Hello"` for voice and `with-exa claude` for a personal
+session needing Exa. Both require the personal Git include and reject the work
+include. Plain Claude and Codex use native logins. Keep company access in the
+company overlay. Never export the machine token globally.
+Use `gh auth login`, `codex login`, the browser's X profile and `rdt login`
+for provider-owned sessions. Keep Jira and Confluence read-only.
 
-The default is `personal-ro`. A repository can select `work-ro` through local
-Git config; `work-rw` cannot be persisted. Claude and Codex shell wrappers call
-`dotfiles-auth run auto`, so Keychain values reach only the selected child
-process. Figma and Zeplin use separate personal/work Keychain entries; the
-selected profile exposes only the conventional `FIGMA_API_KEY` and
-`ZEPLIN_ACCESS_TOKEN` names for clients that need them. Git HTTPS continues
-to use `git-credential-osxkeychain`, `gh auth
-login` uses the system credential store, and SSH passphrases use the same
-Keychain through `UseKeychain`.
+### Zeppelin merges
 
-`dotfiles-auth catalog` is the discovery contract for both people and agents.
-It reports each credential's kind, profile route, environment binding, and
-storage owner—including Git and browser-managed sessions—without retrieving a
-secret value. Use it instead of searching Keychain, browser profiles, or shell
-files for credentials.
+Run `zeppelin-merge --pr NUMBER --dry-run` inside the Apache Zeppelin checkout.
+The launcher uses the local Apache remote's master version of `dev/merge_pr.py`.
+It ignores any inherited Jira token. Only `--resolve-jira` requests the optional
+`ZEPPELIN_JIRA_ACCESS_TOKEN` binding from `personal-tools`. The token is passed
+in memory to the merge tool and stays out of child Git processes.
+The launcher checks Apache Jira identity before it starts a merge with issue resolution.
+If authentication fails, update the existing Bitwarden entry in place.
+Do not pass a Jira token as an argument. A real merge with `--resolve-jira`
+can change Jira issues. Only use that flag for an intended resolution.
 
-`set personal`, `set work`, and `set all` batch the registered credentials;
-`set all` intentionally excludes `work-rw`. Any environment-token consumer—CLI,
-SDK, automation, or MCP—can use `register <name> <ENV_VAR> <profile>` without an
-auth-script edit. Routing metadata lives at
-`~/.config/dotfiles-auth/credentials.tsv`, while the value stays in Keychain.
-`unregister <name>` removes both. The consuming program must still support the
-declared environment variable; registration does not install or reconfigure it.
-
-Browser sessions are a separate credential kind. [twitter-cli]
-uses the signed-in browser directly by default, and [rdt-cli] owns its saved
-Reddit session. `dotfiles-auth setup social` orchestrates those supported login
-flows and `status` reports their local state, but it never copies raw cookies
-into the shared environment. If a different client truly requires literal
-token variables, register those variables individually and route them only to
-the required profile.
-
-Jira and Confluence use the selected Atlassian identity. The shared setup does
-not register Figma, Zeplin or Atlassian MCP servers. Removing these registrations
-leaves the separate personal and work credentials in Keychain intact.
-
-Use `personal-ro` for personal Jira/Confluence reads, `work-ro` for company
-reads, and `work-rw` only for an explicitly requested mutation. The token scopes
-remain the actual read/write boundary.
+After provisioning this binding, repeat the read-only enrollment command above.
+Hosts without the binding can keep using Exa and speech synthesis.
 
 Keep internal URLs out of hosted readers and search tools such as [Exa] and [Jina Reader]. Use the matching local browser profile.
 
