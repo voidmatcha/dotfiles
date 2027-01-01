@@ -267,7 +267,7 @@ if ! $DRY_RUN; then
   for key in id_ed25519_personal id_ed25519_work; do
     [ -f "$HOME/.ssh/$key" ] || continue
     fp=$(ssh-keygen -lf "$HOME/.ssh/$key.pub" 2>/dev/null | awk '{print $2}')
-    if echo "$loaded_fingerprints" | grep -Fxq "$fp"; then
+    if grep -Fxq -- "$fp" <<<"$loaded_fingerprints"; then
       info "$key already in ssh-agent"
     else
       KEYS_NEEDING_AGENT+=("$key")
