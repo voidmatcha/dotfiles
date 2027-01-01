@@ -9,6 +9,14 @@ Anchor the review to the user's target, base, current revision and any uncommitt
 
 For UI changes only, select the affected [UI checks](references/ui-review.md). Skip them for unrelated reviews.
 
+## Review a proposed change
+
+Read the final changed line together with its enclosing change. First ask what decision the next maintainer needs to make here. Compare the alternatives already present in the code. For example, check whether neighboring branches follow one convention, whether an example distinguishes two paths, or whether a new public option leaves a default ambiguous.
+
+If a correction is visible, offer it directly. Otherwise ask a specific review question tied to the line. Name the difference the answer would make. Verify each premise you state. A question need not prove an outcome it asks about. Skip speculative failures, invented requirements, generic requests for tests and personal preferences.
+
+When independent verification is authorized, ask two reviewers to check the factual premises of the proposed request against the supplied change. Do not show prior votes. Drop a request if both flag an unsupported premise. A demonstrated contradiction always rules out the claim. Distinguish missing evidence for an assertion from an open choice in a grounded question.
+
 ## Define the behavior
 
 - Identify the user-visible promise and a behavior that must stay unchanged. Choose a plausible [edge case](references/risks.md) for the changed behavior and a nearby normal case. For a premortem, rank failure scenarios by impact and exposure.
@@ -32,7 +40,13 @@ For UI changes only, select the affected [UI checks](references/ui-review.md). S
 
 - Generate a counterexample independently of the supplied examples. Vary a boundary or caller assumption that could disprove the candidate, then check the nearest normal input. Check the trigger is reachable and trace the consequence. Compare expected, base and reviewed behavior. Run the same focused check and a healthy control on both revisions when safe and feasible.
 - If a candidate fails verification, examine the next independent concern before abstaining. A missing runtime does not invalidate a demonstrable static defect. State what the code establishes and what remains untested.
-- Rank supported findings by impact and reach. Keep unsupported hypotheses out of the findings. Mention an unresolved risk separately only when it matters to the decision.
+- For a changed test, name a plausible wrong implementation that would still pass. Check which input and assertion would distinguish it. Verify the fixture and existing coverage before reporting a gap.
+
+## Before abstaining
+
+- If the decision depends on missing evidence, read the enclosing function and trace a relevant caller through to the consumer. For data or configuration, follow the writer and reader. Stop when the deciding fact is clear or unavailable. Respect excerpt-only scope.
+- Keep a brief local record for each abstention in the review notes. Record the scope and one outcome: no supported issue after checks, missing evidence (name the fact and where to check it), outside scope, or optional improvement only. Use observable facts, never a reasoning transcript. Honor the requested output format.
+- Rank confirmed findings by impact and reach. Separate an open question that could change the decision from a non-blocking design suggestion. Give the question a concrete check and the suggestion a maintenance cost or tradeoff. Omit unsupported hypotheses and empty sections.
 
 ## Reconcile findings
 

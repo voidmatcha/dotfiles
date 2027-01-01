@@ -1,6 +1,6 @@
 {
   "name": "local-skills",
-  "version": "0.1.62",
+  "version": "0.1.63",
   "description": "Local skills for dotfiles verification and sync, public research, debugging, benchmarking, change reviews, OSS contributions, tutoring, usage audits, code-server worktree links and local previews, vault curation, job tracking, provenance, and work-scope safety.",
   "author": {
     "name": "YONGJAE LEE",

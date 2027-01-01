@@ -8,6 +8,8 @@ Identify the smallest assertion that distinguishes the intended outcome from a p
 - Compare old and new assertions, fixtures and snapshots. Check whether relaxing an expectation or changing the input removed the original failure. A call count alone cannot establish a saved value or visible result.
 - Isolate independent conditions. If a reply must match both item and version, test a wrong item with the same version, a wrong version with the same item, and a valid match. Mismatching both can hide a missing guard.
 
+Choose a distinguishing input before calling a test weak. For example, if a batch test only fails on the final item, a loop that abandons later work on the first error could pass. Check the promised error policy and try a failure followed by a valid item. If only the excerpt is available, limit the claim to that example.
+
 ## Check sensitivity
 
 Where permitted, run the same candidate test against an isolated baseline and the corrected version with matching inputs and dependencies. Keep the new test on both sides. Never revert a user's working tree. If a baseline is unavailable, distinguish static reasoning from an executed simulation.
