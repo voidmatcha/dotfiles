@@ -8,7 +8,7 @@ Claude and Codex share these rules. See this dotfiles repo's `README.md` for com
 - Preserve unrelated work; do not clean up outside the request or recommend tools not installed by this setup.
 - Preserve user scope across instructions and delegation. Do not invent constraints, disable evidence sources for a fresh run, or carry experimental restrictions into other tasks.
 - Keep sensitive/internal URLs in identity-specific `agent-browser` profiles, never hosted readers, daily Chrome, or an always-open debug port; use social sites at human pace.
-- Keep <10 enabled MCP servers and <80 active tools per project; disable unused servers per project, not globally.
+- Disable unused MCP servers per project, not globally.
 - Track backlogs and handoffs locally with `agent-workspace`. Keep working notes outside the checkout. Private `*.local.md` overrides require a tracked contract and cannot weaken safety or verification rules.
 - Verify material external facts at the source.
 - Git commits: Follow repository rules first. Otherwise match the last 5–10 non-merge commits. If no convention is clear, use Conventional Commits with an optional scope.
@@ -39,22 +39,22 @@ Claude and Codex share these rules. See this dotfiles repo's `README.md` for com
 
 - Sessions on a configured personal Mac share one OTP portal without further approval or new subdomains. Coordinate DNS, Access, Worker, route and storage changes separately.
 - Follow `project-resume` to automatically publish reviewed, non-sensitive personal outputs via `agent-workspace publish` and return the verified link. Keep local-only, work, internal or uncertain material, secrets, logs, transcripts and the dashboard offline.
-
 - Navigate code with `rg`, direct reads and Claude's native LSP where available.
 - Only for UI design, implementation, review or browser tests, use the relevant section of `plugins/local-skills/skills/review-loop/references/ui-review.md` in dotfiles (resolve the repo from the target of `~/.agent/AGENTS.md`). This also applies with design, impeccable and e2e-reviewer. Follow linked checks only for affected behavior.
+- When installed, use `vercel-react-best-practices` for React or Next.js implementation, `vercel-composition-patterns` for component API and composition changes, and `web-design-guidelines` for web UI reviews. Load only relevant rules and respect project conventions.
 - Route public web research through `agent-reach`; it owns source selection and bot-wall escalation. Use `context-check` for session pressure.
 - Reviewing an English-to-Korean translation or Korean rewrite uses `gyojeong` when installed (own repo, not this setup); plain translation needs no skill.
 - For sensitive HTML (including the agent-workspace dashboard), never attach files or share paths, asset links or inline copies. Require verified authenticated access before remote preview, otherwise keep it offline. In T3 use the file viewer for source files and native HTML rendering for standalone reports. Use `local-preview-server` for apps and static builds needing HTTP. In T3 automatically open the verified loopback server with `preview_status` then `preview_open` using an `environment-port` target and the actual port and path. Keep the dev server for HMR. Outside T3 give the local URL.
 
 ## Identity boundaries
 
-- Locate credential ownership with `dotfiles-auth catalog`; never search secret files or print values.
+- Resolve personal API ownership from `configs/secrets.json` in dotfiles. Use service-specific Bitwarden consumers. Keep native OAuth, browser sessions and company credentials separate. Never search secret files, list secret values or print keys.
 - Route Figma, Zeplin, and Atlassian by cwd/account; never fall back from missing work credentials to personal ones.
 - Keep Atlassian access read-only unless the user explicitly requests a change. Use only the identity assigned to the project.
 - Resolve the target `cloudId`, Jira project, or Confluence space before writes. On auth failure, fail closed instead of trying another token or identity.
 
 ## llmwiki
 
-- Search the vault first for past decisions and prior work. Curate human-owned sections only through `llmwiki-curate`; never hand-write compiled `projects/`.
+- Search the vault first for past decisions and prior work. Curate human-owned sections only through `llmwiki-curate`; never hand-write compiled `projects/`. For note edits through `llmwiki-curate`, use `obsidian-markdown` when installed for wikilinks, properties, embeds and callouts.
 - Put reusable notes in the documented vault areas and lint after writes. Plans, finances, and career material never go into this public dotfiles repository.
 - The vault is a local-only git repo with no remote. Commit before and after bulk writes (job or CFP refresh), never add a remote or push without asking, and read the vault's own `AGENTS.md` before writing.

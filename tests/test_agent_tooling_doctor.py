@@ -405,22 +405,10 @@ class LlmwikiCaptureTest(unittest.TestCase):
              mock.patch.object(DOC, "LLMWIKI_PLIST", plist_path):
             return DOC.check_llmwiki_capture(Path(d))
 
-    def test_viewer_liveness_is_independent_of_vault_rendering(self):
+    def test_capture_check_does_not_need_a_running_viewer(self):
         with tempfile.TemporaryDirectory() as d, mock.patch("urllib.request.urlopen") as get:
-            (Path(d) / "com.user.llmwiki-web.plist").touch()
-            response = get.return_value.__enter__.return_value
-            response.status = 200
-            response.read.return_value = b"llmwiki-ok"
-            rows = self._run(d)
-            self.assertEqual(get.call_args.args[0], f"http://127.0.0.1:{DOC.LLMWIKI_PORT}/healthz")
-            self.assertTrue(any(status == "ok" and "뷰어" in msg for _, status, msg in rows))
-        with tempfile.TemporaryDirectory() as d, mock.patch("urllib.request.urlopen") as get:
-            (Path(d) / "com.user.llmwiki-web.plist").touch()
-            response = get.return_value.__enter__.return_value
-            response.status = 200
-            response.read.return_value = b"other"
-            rows = self._run(d)
-            self.assertTrue(any(status == "stale" and "뷰어" in msg for _, status, msg in rows))
+            self._run(d)
+            get.assert_not_called()
 
     def test_hook_failures_are_reported(self) -> None:
         with tempfile.TemporaryDirectory() as d:
@@ -669,7 +657,7 @@ class NativeCaptureTest(unittest.TestCase):
         """Each of claude_files/codex_files is (name, age_seconds, mark_processed).
 
         Files are written first so their real mtimes are known, and only then
-        is state.json built -- a marked file's exact on-disk mtime goes into
+        is capture.json built -- a marked file's exact on-disk mtime goes into
         native_files:<source>:<host>, so "already processed" means "processed
         at this mtime", matching what check_native_capture itself compares.
         """
@@ -692,12 +680,36 @@ class NativeCaptureTest(unittest.TestCase):
             if marks:
                 blob[f"native_files:{source}:{host}"] = marks
 
-        (state / "state.json").write_text(json.dumps(blob), encoding="utf-8")
+        owner = Path(d) / "agent-workspace"
+        owner.mkdir()
+        (state / "workspace-owner").write_text(str(owner))
+        (owner / "capture.json").write_text(json.dumps(blob), encoding="utf-8")
 
-        with mock.patch.object(DOC, "LLMWIKI_STATE", state), \
+        with mock.patch.dict(os.environ, {"AGENT_WORKSPACE_HOME": str(owner)}), \
+             mock.patch.object(DOC, "LLMWIKI_STATE", state), \
              mock.patch.object(DOC, "NATIVE_CAPTURE_ROOTS",
                                 {"claude-native": claude_root, "codex-native": codex_root}):
             return DOC.check_native_capture(Path(d)), claude_root, codex_root, host
+
+    def test_managed_capture_checks_owner_and_reports_missing_state(self):
+        with tempfile.TemporaryDirectory() as d:
+            rows, claude, _, host = self._run(d, claude_files=[
+                (f"{n}.jsonl", 900, False) for n in range(8)])
+            self.assertIn("stale", [status for _, status, _ in rows])
+            state, owner = Path(d) / "share", Path(d) / "agent-workspace"
+            (owner / "capture.json").unlink()
+            (state / "workspace-owner").unlink()
+            with mock.patch.object(DOC, "LLMWIKI_STATE", state), \
+                 mock.patch.dict(os.environ, {"AGENT_WORKSPACE_HOME": str(owner)}), \
+                 mock.patch.object(DOC, "NATIVE_CAPTURE_ROOTS", {"claude-native": claude}):
+                self.assertEqual(DOC.check_native_capture(Path(d))[0][1], "missing")
+                (state / "workspace-owner").write_text(str(owner))
+                self.assertEqual(DOC.check_native_capture(Path(d))[0][1], "missing")
+                marks = {str(p): p.stat().st_mtime for p in claude.glob("*.jsonl")}
+                (owner / "capture.json").write_text(json.dumps({f"native_files:claude-native:{host}": marks}))
+                self.assertEqual(DOC.check_native_capture(Path(d))[0][1], "ok")
+                (state / "workspace-owner").write_text(str(Path(d) / "other"))
+                self.assertEqual(DOC.check_native_capture(Path(d))[0][1], "error")
 
     def test_missing_roots_are_skipped_not_flagged_bad(self) -> None:
         with tempfile.TemporaryDirectory() as d:

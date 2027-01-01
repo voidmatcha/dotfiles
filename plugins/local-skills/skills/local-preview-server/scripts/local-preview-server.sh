@@ -244,7 +244,7 @@ try:
             raise ValueError(f"state {key} is not a safe string")
     if data["target_type"] not in {"file", "directory"}:
         raise ValueError("invalid target type")
-    if data["process_mode"] not in {"tmux", "pid"}:
+    if data["process_mode"] != "pid":
         raise ValueError("invalid process mode")
     if not data["url_path"].startswith("/") or not data["bind_addr"]:
         raise ValueError("invalid URL path or bind address")
@@ -252,10 +252,8 @@ try:
         raise ValueError("process pid is invalid")
     if not isinstance(data["process_started_at"], str):
         raise ValueError("process start signature is invalid")
-    if data["process_mode"] == "pid" and (data["process_pid"] <= 0 or not data["process_started_at"]):
+    if data["process_pid"] <= 0 or not data["process_started_at"]:
         raise ValueError("pid mode requires process identity")
-    if data["process_mode"] == "tmux" and (data["process_pid"] != 0 or not data["process_started_at"]):
-        raise ValueError("tmux mode requires a session identity and no pid")
 except (OSError, ValueError, TypeError, json.JSONDecodeError):
     raise SystemExit(1)
 
@@ -446,41 +444,32 @@ stop_port_quiet() {
     return 0
   fi
 
-  if [ "$PROCESS_MODE" = "tmux" ]; then
-    # Legacy state from the removed tmux mode records no PID, so ownership of a
-    # live listener cannot be proven. Only a closed port is safe to clean up.
-    if port_accepts_local_connection "$port" "$BIND_ADDR"; then
-      STOP_ERROR="legacy tmux-mode preview is still listening; stop it manually, then retry"
+  pid="$STATE_PROCESS_PID"
+  if kill -0 "$pid" 2>/dev/null; then
+    if ! pid_matches_server "$pid" "$port" "$ROOT" "$BIND_ADDR" \
+        "$STATE_PROCESS_PID" "$STATE_PROCESS_STARTED_AT"; then
+      STOP_ERROR="live PID identity no longer matches recorded preview state"
       return 1
     fi
-  else
-    pid="$STATE_PROCESS_PID"
-    if kill -0 "$pid" 2>/dev/null; then
-      if ! pid_matches_server "$pid" "$port" "$ROOT" "$BIND_ADDR" \
-          "$STATE_PROCESS_PID" "$STATE_PROCESS_STARTED_AT"; then
-        STOP_ERROR="live PID identity no longer matches recorded preview state"
-        return 1
-      fi
-      if ! kill "$pid" >/dev/null 2>&1; then
-        STOP_ERROR="owned preview process could not be signaled"
-        return 1
-      fi
-      while [ "$attempts" -lt 10 ]; do
-        attempts=$((attempts + 1))
-        pid_matches_server "$pid" "$port" "$ROOT" "$BIND_ADDR" \
-          "$STATE_PROCESS_PID" "$STATE_PROCESS_STARTED_AT" || break
-        sleep 0.2
-      done
-      if pid_matches_server "$pid" "$port" "$ROOT" "$BIND_ADDR" \
-          "$STATE_PROCESS_PID" "$STATE_PROCESS_STARTED_AT"; then
-        kill -KILL "$pid" >/dev/null 2>&1 || true
-        sleep 0.1
-      fi
-      if pid_matches_server "$pid" "$port" "$ROOT" "$BIND_ADDR" \
-          "$STATE_PROCESS_PID" "$STATE_PROCESS_STARTED_AT"; then
-        STOP_ERROR="owned preview process remained alive after termination"
-        return 1
-      fi
+    if ! kill "$pid" >/dev/null 2>&1; then
+      STOP_ERROR="owned preview process could not be signaled"
+      return 1
+    fi
+    while [ "$attempts" -lt 10 ]; do
+      attempts=$((attempts + 1))
+      pid_matches_server "$pid" "$port" "$ROOT" "$BIND_ADDR" \
+        "$STATE_PROCESS_PID" "$STATE_PROCESS_STARTED_AT" || break
+      sleep 0.2
+    done
+    if pid_matches_server "$pid" "$port" "$ROOT" "$BIND_ADDR" \
+        "$STATE_PROCESS_PID" "$STATE_PROCESS_STARTED_AT"; then
+      kill -KILL "$pid" >/dev/null 2>&1 || true
+      sleep 0.1
+    fi
+    if pid_matches_server "$pid" "$port" "$ROOT" "$BIND_ADDR" \
+        "$STATE_PROCESS_PID" "$STATE_PROCESS_STARTED_AT"; then
+      STOP_ERROR="owned preview process remained alive after termination"
+      return 1
     fi
   fi
 
@@ -897,20 +886,14 @@ status_server() {
   status="stopped"
   [ "$state_untrusted" = "0" ] || status="error"
 
-  if [ "$state_loaded" = "1" ] && [ "$PROCESS_MODE" = "tmux" ]; then
-    if port_accepts_local_connection "$port" "$BIND_ADDR"; then
-      status="error"
-    fi
-  else
-    pid="$STATE_PROCESS_PID"
-    if [ "$state_loaded" = "1" ] && [ "$PROCESS_MODE" = "pid" ] && [ -n "$ROOT" ] && \
-        [ -n "$pid" ] && pid_matches_server "$pid" "$port" "$ROOT" "$BIND_ADDR" \
-          "$STATE_PROCESS_PID" "$STATE_PROCESS_STARTED_AT"; then
-      status="ok"
-      mode="pid"
-    elif [ "$state_loaded" = "1" ] && [ "$PROCESS_MODE" = "pid" ] && kill -0 "$pid" 2>/dev/null; then
-      status="error"
-    fi
+  pid="$STATE_PROCESS_PID"
+  if [ "$state_loaded" = "1" ] && [ "$PROCESS_MODE" = "pid" ] && [ -n "$ROOT" ] && \
+      [ -n "$pid" ] && pid_matches_server "$pid" "$port" "$ROOT" "$BIND_ADDR" \
+        "$STATE_PROCESS_PID" "$STATE_PROCESS_STARTED_AT"; then
+    status="ok"
+    mode="pid"
+  elif [ "$state_loaded" = "1" ] && [ "$PROCESS_MODE" = "pid" ] && kill -0 "$pid" 2>/dev/null; then
+    status="error"
   fi
 
   if [ "$status" = "ok" ] && ! port_accepts_local_connection "$port" "$BIND_ADDR"; then

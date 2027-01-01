@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -23,8 +24,11 @@ from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
 from pathlib import Path
 
-from scripts.llmwiki import config, digest, evidence, native_ingest, store, tasks
+from scripts.llmwiki import config, digest, evidence, store, tasks
 
+CLAUDE_ROOT = Path.home() / ".claude" / "projects"
+CODEX_ROOT = Path.home() / ".codex" / "sessions"
+QUIET_SECONDS = 600
 AGENTSVIEW = Path.home() / ".agentsview" / "sessions.db"
 WORKSPACE = Path.home() / ".local/share/agent-workspace/workspace.db"
 RAW_DAYS = 90
@@ -59,7 +63,19 @@ def read_digest(path: Path) -> dict:
 
 
 def _connect(path: Path) -> sqlite3.Connection:
-    return sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=30)
+    uri = f"{path.as_uri()}?mode=ro"
+    db = sqlite3.connect(uri, uri=True, timeout=30)
+    try:
+        db.execute("PRAGMA schema_version").fetchone()
+    except sqlite3.OperationalError as exc:
+        db.close()
+        # A stopped WAL archive can lack the sidecars needed for read-only
+        # access. Never ignore a live WAL or an unfinished transaction.
+        if (path != AGENTSVIEW or "unable to open database file" not in str(exc)
+                or any(Path(f"{path}-{suffix}").exists() for suffix in ("wal", "shm", "journal"))):
+            raise
+        return sqlite3.connect(uri + "&immutable=1", uri=True, timeout=30)
+    return db
 
 
 # --- verification ----------------------------------------------------------
@@ -265,9 +281,12 @@ def _jobs(home: Path, claude_root: Path, codex_root: Path, archive: Path | None)
     now = time.time()
     for harness, root in (("claude", claude_root), ("codex", codex_root)):
         for path in sorted(root.rglob("*.jsonl")) if root.exists() else []:
-            if path.is_symlink() or not native_ingest._is_stable(path, now):
+            try:
+                st = path.lstat()
+            except OSError:
                 continue
-            st = path.stat()
+            if not stat.S_ISREG(st.st_mode) or now - st.st_mtime < QUIET_SECONDS:
+                continue
             # Codex moves a file when a thread is archived, but its name is unique.
             scope = str(path.relative_to(root)) if harness == "claude" else path.name
             name = _name(path.stem, scope)
@@ -286,7 +305,7 @@ def _jobs(home: Path, claude_root: Path, codex_root: Path, archive: Path | None)
     return jobs
 
 
-def build(home: Path, claude_root: Path = native_ingest.CLAUDE_ROOT, codex_root: Path = native_ingest.CODEX_ROOT,
+def build(home: Path, claude_root: Path = CLAUDE_ROOT, codex_root: Path = CODEX_ROOT,
           archive: Path | None = AGENTSVIEW, workers: int | None = None, force: bool = False) -> dict:
     """Digest every new or changed session. Rerunning without changes does nothing."""
     base = folder(home)
@@ -425,38 +444,42 @@ def sync_archive(binary: Path | None = None, limit: float = SYNC_SECONDS, poll: 
     if found is None:
         return True, "AgentsView not installed, skipped"
 
-    def free() -> int:
-        return shutil.disk_usage(Path.home()).free
+    archive = Path(os.environ.get("AGENTSVIEW_DATA_DIR", AGENTSVIEW.parent)) / "sessions.db"
+    volume = archive.parent if archive.parent.exists() else Path.home()
+    available = shutil.disk_usage(volume).free
+    required = START_FREE
+    if Path(f"{archive}-resync").exists() and archive.is_file():
+        required = max(required, archive.stat().st_size + STOP_FREE)
+    if available < required:
+        return False, f"skipped: {available / 1e9:.1f} GB free, need {required / 1e9:.1f} GB"
 
-    if free() < START_FREE:
-        return False, f"skipped, only {free() / 1e9:.1f} GB free"
+    # The default sync starts a web daemon that can keep rebuilding after
+    # the client exits. Bound only this offline child, never a user's server.
     deadline = time.monotonic() + limit
-    while True:
-        # The command only asks a daemon to sync. A daemon it has just started
-        # is already syncing on its own and turns the request down, so ask again.
-        with tempfile.TemporaryFile("w+") as log, \
-             subprocess.Popen([str(found), "sync"], stdout=subprocess.DEVNULL, stderr=log) as proc:
-            code = reason = None
-            while code is None and not reason:
+    with tempfile.TemporaryFile("w+") as log, subprocess.Popen(
+        [str(found), "source", "sync"], env={**os.environ, "AGENTSVIEW_NO_DAEMON": "1"},
+        stdout=subprocess.DEVNULL, stderr=log,
+    ) as proc:
+        while True:
+            try:
+                code = proc.wait(timeout=poll)
+            except subprocess.TimeoutExpired:
+                if time.monotonic() >= deadline:
+                    reason = "time limit"
+                elif shutil.disk_usage(volume).free < STOP_FREE:
+                    reason = "low disk space"
+                else:
+                    continue
+                proc.terminate()
                 try:
-                    code = proc.wait(timeout=poll)
+                    proc.wait(timeout=10)
                 except subprocess.TimeoutExpired:
-                    pass
-                reason = ("time limit" if time.monotonic() > deadline
-                          else "low disk space" if free() < STOP_FREE else "")
-            if code is None:
-                proc.kill()
+                    proc.kill()
+                return False, f"stopped: {reason}"
+            if code == 0:
+                return True, "up to date"
             log.seek(0)
-            detail = log.read()[-500:].strip()
-        if code == 0:
-            return True, "up to date"
-        if code is not None and "already in progress" not in detail:
-            return False, f"exit {code}: {detail}"
-        if reason:
-            # Killing the client leaves the daemon writing.
-            subprocess.run([str(found), "daemon", "stop"], capture_output=True, timeout=60, check=False)
-            return False, f"stopped: {reason}"
-        time.sleep(poll)
+            return False, f"exit {code}: {log.read()[-500:].strip()}"
 
 
 # --- reading ---------------------------------------------------------------

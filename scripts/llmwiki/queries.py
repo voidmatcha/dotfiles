@@ -143,12 +143,11 @@ def list_open(vault: Path, project: str | None = None, limit: int = 5,
               cfg=None) -> list[dict]:
     rows = [t for t in _tasks(vault) if t.get("status") in OPEN_STATUSES]
     if project:
-        # Normalize both sides. Writers canonicalize from now on, but task pages
-        # already in the vault hold raw --project strings, and an == against the
-        # hook's slugged cwd matched nothing - the project silently got zero
-        # injection and no error said why.
         want = _canonical(cfg, project)
-        rows = [t for t in rows if _canonical(cfg, str(t.get("project", ""))) == want]
+        if cfg is not None:
+            rows = [t for t in rows if cfg.resolve_project(str(t.get("project", ""))) == want]
+        else:
+            rows = [t for t in rows if t.get("project") == want]
     # Most recent first, then hoist doing. Two stable passes, because a string
     # key cannot be negated to mix directions inside one sort. This used to sort
     # ascending, so the cap handed the hook the 5 stalest tasks and dropped the
@@ -178,7 +177,7 @@ def live_activity(home: Path, *, events=None) -> dict[str, dict]:
     """Compute the latest activity per task straight from the events.
 
     The frontmatter's last_active is written by compile, and compile only runs at
-    night. ingest does not touch the vault, so it is safe to run often; computing
+    night. The workspace updates the event replica throughout the day. Computing
     from the events alone keeps status fresh without a compile.
     """
     binds = _bindings(home)

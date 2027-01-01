@@ -136,6 +136,17 @@ check_command "brew" brew
 check_command "bats" bats optional
 check_command "gitleaks" gitleaks optional
 check_command "zsh" zsh
+
+# Check metadata only. Never unlock a secret or contact the vault from doctor.
+if [ ! -x "$HOME/.local/bin/bws" ]; then
+  warn_check "Bitwarden CLI missing (bash scripts/install-bws.sh)"
+elif [ ! -s "$HOME/.config/dotfiles/bitwarden.json" ]; then
+  warn_check "Bitwarden personal bindings not enrolled (optional, see REFERENCE.md)"
+elif /usr/bin/security find-generic-password -a "$(id -un)" -s io.voidmatcha.dotfiles.bitwarden >/dev/null 2>&1; then
+  ok "Bitwarden CLI, local index and Keychain item present (offline)"
+else
+  warn_check "Bitwarden reader missing or Keychain unavailable (see REFERENCE.md)"
+fi
 check_lefthook
 
 if [ -x /Library/Developer/CommandLineTools/usr/libexec/git-core/git-credential-osxkeychain ]; then
@@ -150,7 +161,7 @@ check_symlink "HOME/.gitignore_global" "$DOTFILES_DIR/configs/.gitignore_global"
 check_symlink "HOME/.agent/AGENTS.md" "$DOTFILES_DIR/configs/AGENTS.md" "$HOME/.agent/AGENTS.md"
 if command -v agy >/dev/null 2>&1 || [ -d "$HOME/.gemini/config" ]; then
   check_symlink "Antigravity rules" "$DOTFILES_DIR/configs/AGENTS.md" "$HOME/.gemini/config/AGENTS.md"
-  for name in project-resume local-preview-server; do
+  for name in project-resume local-preview-server review-loop hypothesis-debugging verify-output; do
     agy_skill="${CODEX_HOME:-$HOME/.codex}/skills/$name"
     if [ -f "$agy_skill/SKILL.md" ]; then
       check_symlink "Antigravity $name" "$agy_skill" "$HOME/.gemini/config/skills/$name"

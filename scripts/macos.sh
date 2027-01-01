@@ -105,7 +105,7 @@ fi
 # (only writing if Korean is absent) so re-running is safe.
 if ! $DRY_RUN; then
   if ! defaults read com.apple.HIToolbox AppleEnabledInputSources 2>/dev/null \
-        | grep -q "com.apple.inputmethod.Korean.2SetKorean"; then
+        | grep -F "com.apple.inputmethod.Korean.2SetKorean" >/dev/null; then
     info "Adding Korean 2-Set to enabled input sources"
     /usr/libexec/PlistBuddy -c "Add :AppleEnabledInputSources: dict" \
       ~/Library/Preferences/com.apple.HIToolbox.plist 2>/dev/null || true
@@ -169,8 +169,8 @@ if [ ! -x "$FW_TOOL" ]; then
   warn "$FW_TOOL not found — skipping firewall config"
 elif $DRY_RUN; then
   info "[dry-run] would enable firewall + stealth + signed-allow"
-elif "$FW_TOOL" --getglobalstate 2>/dev/null | grep -q "enabled" \
-  && "$FW_TOOL" --getstealthmode 2>/dev/null | grep -Eq "is on|enabled"; then
+elif "$FW_TOOL" --getglobalstate 2>/dev/null | grep "enabled" >/dev/null \
+  && "$FW_TOOL" --getstealthmode 2>/dev/null | grep -E "is on|enabled" >/dev/null; then
   # Reading state needs no privileges; skipping here keeps repeat installs
   # from prompting for sudo at all.
   info "Firewall already ON with stealth mode — skipping"

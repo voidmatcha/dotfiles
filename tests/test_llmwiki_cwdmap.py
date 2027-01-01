@@ -15,31 +15,37 @@ SPEC.loader.exec_module(CW)
 
 
 class CwdMapTest(unittest.TestCase):
+    def workspace(self, home):
+        owner = home / "workspace"
+        owner.mkdir()
+        (owner / "capture.json").write_text("{}")
+        (home / "workspace-owner").write_text(str(owner))
+        return owner
+
+    def test_no_local_capture_without_owner(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            self.assertFalse(CW.record(home, "s1", "/w/a", "now"))
+            self.assertFalse((home / "cwd.ndjson").exists())
+
     def test_record_skips_consecutive_duplicates(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)
+            owner = self.workspace(home)
             self.assertTrue(CW.record(home, "s1", "/w/a", "2026-08-01T00:00:00Z"))
             self.assertFalse(CW.record(home, "s1", "/w/a", "2026-08-01T00:01:00Z"))
             self.assertTrue(CW.record(home, "s1", "/w/b", "2026-08-01T00:02:00Z"))
-            lines = (home / "cwd.ndjson").read_text(encoding="utf-8").strip().split("\n")
+            lines = (owner / "cwd.ndjson").read_text(encoding="utf-8").strip().split("\n")
             self.assertEqual(len(lines), 2)
 
-    def test_project_at_picks_interval_in_effect(self) -> None:
+    def test_build_orders_directories_by_time(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)
-            CW.record(home, "s1", "/w/alpha", "2026-08-01T00:00:00Z")
+            owner = self.workspace(home)
             CW.record(home, "s1", "/w/beta", "2026-08-01T05:00:00Z")
-            idx = CW.build(home)
-            self.assertEqual(CW.project_at(idx, "s1", "2026-08-01T02:00:00Z", "fb"), "alpha")
-            self.assertEqual(CW.project_at(idx, "s1", "2026-08-01T09:00:00Z", "fb"), "beta")
-
-    def test_before_first_record_and_unknown_session_fall_back(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            home = Path(d)
-            CW.record(home, "s1", "/w/alpha", "2026-08-01T05:00:00Z")
-            idx = CW.build(home)
-            self.assertEqual(CW.project_at(idx, "s1", "2026-08-01T00:00:00Z", "fb"), "fb")
-            self.assertEqual(CW.project_at(idx, "nope", "2026-08-01T09:00:00Z", "fb"), "fb")
+            CW.record(home, "s1", "/w/alpha", "2026-08-01T00:00:00Z")
+            self.assertEqual(CW.build(owner), {"s1": [
+                ("2026-08-01T00:00:00Z", "/w/alpha"), ("2026-08-01T05:00:00Z", "/w/beta")]})
 
 
 if __name__ == "__main__":

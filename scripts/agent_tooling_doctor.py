@@ -39,7 +39,6 @@ from pathlib import Path
 CACHE_ROOT = Path.home() / ".claude/plugins/cache"
 KNOWN_MARKETPLACES = Path.home() / ".claude/plugins/known_marketplaces.json"
 INSTALLED_PLUGINS = Path.home() / ".claude/plugins/installed_plugins.json"
-LLMWIKI_PORT = 8391
 
 SKIP_DIRS = {"__pycache__", ".pytest_cache", ".git", "node_modules"}
 SKIP_NAMES = {".DS_Store"}
@@ -121,7 +120,6 @@ LAUNCH_AGENTS = Path.home() / "Library/LaunchAgents"
 # (nothing guarantees launchd reads a symlink at login), so a copy can go stale.
 REPO_LAUNCH_JOBS = {
     "com.user.llmwiki": "configs/llmwiki",
-    "com.user.llmwiki-web": "configs/llmwiki",
     "com.user.dotfiles-doctor": "configs/launchd",
 }
 
@@ -212,9 +210,7 @@ def _llmwiki_vault(state: Path) -> Path | None:
             m = re.match(r'\s*vault\s*=\s*"([^"]*)"', line)
             if m and m.group(1):
                 return anchored(m.group(1))
-    # Mirrors llmwiki.config.default_vault().
-    default, legacy = Path.home() / "Projects/llmwiki", Path.home() / "Documents/llmwiki"
-    return legacy if not default.exists() and legacy.is_dir() else default
+    return Path.home() / "Projects/llmwiki"
 
 
 def _binding_task_ids(path: Path) -> set[str]:
@@ -349,31 +345,12 @@ def check_llmwiki_capture(_root: Path) -> list[tuple[str, str, str]]:
             out.append(("llmwiki-capture", "stale",
                         f"볼트가 다른 경로에서 옮겨졌다 — 직접 쓴 글과 tasks/ 를 확인하라"))
 
-    # Does the viewer actually respond? The process can be alive while the port
-    # is dead, and back when it ran inside tmux it quietly vanished whenever the
-    # window was closed.
-    web_plist = LLMWIKI_PLIST.with_name("com.user.llmwiki-web.plist")
-    if web_plist.exists():
-        try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{LLMWIKI_PORT}/healthz", timeout=3) as r:
-                code = r.status
-                if code != 200 or r.read(11) != b"llmwiki-ok":
-                    raise ValueError("unexpected llmwiki health response")
-        except urllib.error.HTTPError as exc:
-            exc.close()
-            out.append(("llmwiki-capture", "stale", f"뷰어 상태 확인 HTTP {exc.code} (:{LLMWIKI_PORT}/healthz)"))
-        except Exception as exc:
-            out.append(("llmwiki-capture", "stale",
-                        f"뷰어가 :{LLMWIKI_PORT} 에서 응답하지 않는다: {exc}"))
-        else:
-            out.append(("llmwiki-capture", "ok", f"뷰어 상태 확인 {code} (:{LLMWIKI_PORT}/healthz), 홈 화면 속도는 별도"))
-
     # Did the nightly job run recently?
     plist = LLMWIKI_PLIST
     snaps = sorted((state / "snapshots").glob("*")) if (state / "snapshots").is_dir() else []
     if not plist.exists():
         out.append(("llmwiki-capture", "missing",
-                    "야간 작업이 설치되지 않았다 — 적재/컴파일이 자동으로 돌지 않는다"))
+                    "야간 작업이 설치되지 않았다 — 요약·컴파일·백업이 자동으로 돌지 않는다"))
     elif not snaps:
         out.append(("llmwiki-capture", "stale", "스냅샷이 하나도 없다 — 야간 작업이 돈 적 없다"))
     else:
@@ -385,27 +362,26 @@ def check_llmwiki_capture(_root: Path) -> list[tuple[str, str, str]]:
 
 
 def check_native_capture(_root: Path) -> list[tuple[str, str, str]]:
-    """Is the native (claude-native/codex-native) capture path keeping up?
-
-    Same 'outcome, not registration' approach as check_llmwiki_capture: no
-    hook sits in the session's critical path for this source at all (the
-    nightly ingest scans ~/.claude/projects and ~/.codex/sessions directly),
-    so the only thing worth asking is whether recently-finished session files
-    have actually been picked up.
-    """
-    state_path = LLMWIKI_STATE / "state.json"
-    if not state_path.is_file():
-        return [("native-capture", "skip", "llmwiki state.json 없음")]
+    """Compare session mtimes with the active collector's checkpoints."""
+    marker = LLMWIKI_STATE / "workspace-owner"
+    workspace = Path(os.environ.get("AGENT_WORKSPACE_HOME", Path.home() / ".local/share/agent-workspace"))
+    state_path = workspace / "capture.json"
     try:
+        if not marker.is_file():
+            return [("native-capture", "missing", "workspace-owner 없음: agent-workspace 위키 연결 확인")]
+        if marker.read_text().strip() != str(workspace):
+            return [("native-capture", "error", "workspace-owner와 agent-workspace 경로가 다름")]
+        if not state_path.is_file():
+            return [("native-capture", "missing", "agent-workspace capture.json 없음")]
         state = json.loads(state_path.read_text())
-    except Exception as exc:
-        return [("native-capture", "error", f"state.json 읽기 실패: {exc}")]
+    except (OSError, ValueError) as exc:
+        return [("native-capture", "error", f"{state_path.name} 읽기 실패: {exc}")]
 
     host = _llmwiki_host()
     now = time.time()
     # Duplicated rather than imported, same reasoning as _llmwiki_host's
     # docstring: doctor does not import llmwiki's own modules. Must track
-    # native_ingest.QUIET_SECONDS by hand if that ever changes.
+    # agent-workspace native.QUIET_SECONDS by hand if that ever changes.
     quiet_seconds = 600
 
     out: list[tuple[str, str, str]] = []
@@ -414,7 +390,7 @@ def check_native_capture(_root: Path) -> list[tuple[str, str, str]]:
             out.append(("native-capture", "skip", f"{source}: {root} 없음"))
             continue
         processed = state.get(f"native_files:{source}:{host}", {}) or {}
-        # Mirrors native_ingest.is_subagent_transcript: Claude subagent runs are
+        # Mirrors agent-workspace native.is_subagent_transcript: Claude subagent runs are
         # part of their parent session and are never ingested on their own.
         files = [f for f in root.rglob("*.jsonl")
                  if "subagents" not in f.relative_to(root).parts[:-1]]

@@ -172,23 +172,17 @@ PY
   PREVIEW_PID=""
 }
 
-@test "stale legacy tmux-mode state is cleaned when its port is closed" {
+@test "unsupported preview state is preserved even on a closed port" {
   port="$(free_port)"
   write_legacy_tmux_state "$port"
+  state="$TEST_STATE_DIR/local-preview-$port.json"
+  cp "$state" "$state.expected"
 
   run "$PREVIEW_SCRIPT" status --port "$port"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"STATUS=stopped"* ]]
-
-  run "$PREVIEW_SCRIPT" start --path "$TEST_SITE" --port "$port"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"PORT=$port"* ]]
-  [[ "$output" == *"PROCESS_MODE=pid"* ]]
-  PREVIEW_PID="$(cat "$TEST_STATE_DIR/local-preview-$port.pid")"
-
+  [[ "$output" == *"STATUS=error"* ]]
   run "$PREVIEW_SCRIPT" stop --port "$port"
-  [ "$status" -eq 0 ]
-  PREVIEW_PID=""
+  [ "$status" -ne 0 ]
+  cmp "$state" "$state.expected"
 }
 
 @test "legacy tmux-mode state with a live listener is refused and preserved" {
@@ -207,7 +201,7 @@ PY
   run "$PREVIEW_SCRIPT" stop --port "$port"
   [ "$status" -ne 0 ]
   [[ "$output" == *"STOPPED=0"* ]]
-  [[ "$output" == *"legacy tmux-mode preview is still listening"* ]]
+  [[ "$output" == *"recorded preview state is invalid or untrusted"* ]]
   [ -f "$TEST_STATE_DIR/local-preview-$port.json" ]
   run kill -0 "$UNRELATED_PID"
   [ "$status" -eq 0 ]

@@ -15,10 +15,6 @@ from typing import Any
 
 HOME = Path.home()
 REPO_DEFAULT = Path(__file__).resolve().parents[1]
-DEFAULT_RTK_EVENT_PATHS = (
-    HOME / ".local/share/rtk/safety-events.jsonl",
-    HOME / ".local/share/rtk/hook-audit.log",
-)
 TOKEN_KEYS = {
     "input_tokens",
     "output_tokens",
@@ -422,64 +418,6 @@ def _row(rows: dict[str, SourceRow], source: str) -> SourceRow:
     return rows[source]
 
 
-def parse_rtk_events(paths: list[Path], cutoff_ts: datetime | None, rows: dict[str, SourceRow]) -> list[str]:
-    notes: list[str] = []
-    for path in paths:
-        expanded = path.expanduser()
-        if not expanded.exists():
-            notes.append(f"missing RTK events: {expanded}")
-            continue
-
-        loaded = 0
-        no_ts_counted = 0
-        raw_total = delivered_total = saved_total = 0
-        status_counts: Counter[str] = Counter()
-        with expanded.open("r", encoding="utf-8", errors="ignore") as handle:
-            for line in handle:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    obj = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if not isinstance(obj, dict):
-                    continue
-                ts = _parse_ts(obj.get("ts") or obj.get("timestamp"))
-                if cutoff_ts and ts and ts < cutoff_ts:
-                    continue
-                if cutoff_ts and ts is None:
-                    # No file-mtime pre-filter on RTK event logs, so ts-less records
-                    # are counted regardless of --since; surface that in a note.
-                    no_ts_counted += 1
-                raw = _to_int(obj.get("raw_tokens") or obj.get("input_tokens") or obj.get("raw"))
-                delivered = _to_int(obj.get("delivered_tokens") or obj.get("output_tokens") or obj.get("delivered"))
-                saved = _to_int(obj.get("saved_tokens") or obj.get("saved"))
-                if not saved and raw and delivered:
-                    saved = max(0, raw - delivered)
-                status = str(obj.get("status") or obj.get("action") or "unknown").lower()
-                status_counts[status] += 1
-                loaded += 1
-                raw_total += raw
-                delivered_total += delivered
-                saved_total += saved
-
-        if loaded:
-            row = _row(rows, "Bash / RTK")
-            row.calls += loaded
-            row.exact_tokens += delivered_total
-            if raw_total:
-                row.notes[f"{expanded.name}: raw {_compact(raw_total)}, saved {_compact(saved_total)}"] += 1
-            for status, count in status_counts.items():
-                row.notes[f"{expanded.name}: {status} {count}"] += 1
-        notes.append(f"loaded {loaded} RTK event(s): {expanded}")
-        if no_ts_counted:
-            notes.append(
-                f"{no_ts_counted} RTK event(s) in {expanded.name} had no timestamp; "
-                "counted regardless of --since window"
-            )
-    return notes
-
 def parse_agent_jsonl(root: Path, cutoff_ts: datetime | None, max_files: int, rows: dict[str, SourceRow], usage_source: str) -> list[str]:
     notes: list[str] = []
     files = _iter_jsonl_files(root.expanduser(), cutoff_ts, max_files, usage_source)
@@ -553,16 +491,6 @@ def parse_agent_jsonl(root: Path, cutoff_ts: datetime | None, max_files: int, ro
     return notes
 
 
-def _compact(value: int) -> str:
-    if abs(value) >= 1_000_000_000:
-        return f"{value / 1_000_000_000:.1f}B"
-    if abs(value) >= 1_000_000:
-        return f"{value / 1_000_000:.1f}M"
-    if abs(value) >= 1_000:
-        return f"{value / 1_000:.1f}K"
-    return str(value)
-
-
 def render_session_markdown(rows: dict[str, SourceRow], notes: list[str], since: str) -> str:
     ordered = sorted(rows.values(), key=lambda row: (row.exact_tokens + row.estimated_tokens, row.calls), reverse=True)
     lines = [
@@ -591,7 +519,7 @@ def render_session_markdown(rows: dict[str, SourceRow], notes: list[str], since:
         "",
         "## Interpretation boundaries",
         "",
-        "- Exact tokens come from provider/local usage counters or RTK event counters.",
+        "- Exact tokens come from provider/local usage counters.",
         "- Estimated tool-result pressure uses a conservative characters/4 heuristic for log payloads.",
         "- This report identifies pressure sources; it does not assign exact total spend to a single tool.",
         "- The report does not print prompts, raw command output, file paths, or transcript text.",
@@ -630,7 +558,6 @@ def session_report(argv: list[str]) -> int:
     parser.add_argument("--since", default="7d", help="window such as 7d, 24h, 60m, or ISO timestamp")
     parser.add_argument("--format", choices=["markdown", "json"], default="markdown")
     parser.add_argument("--repo", type=Path, default=REPO_DEFAULT)
-    parser.add_argument("--rtk-events", action="append", type=Path, default=None, help="RTK event JSONL/log path; repeatable. Defaults to RTK safety-events then hook-audit.")
     parser.add_argument("--claude-dir", type=Path, default=HOME / ".claude/projects")
     parser.add_argument("--antigravity-dir", type=Path, default=HOME / ".gemini/antigravity-cli/brain")
     parser.add_argument("--codex-dir", type=Path, default=HOME / ".codex/sessions")
@@ -646,7 +573,6 @@ def session_report(argv: list[str]) -> int:
             f"could not parse --since {args.since!r} (expected NNd/NNh/NNm or ISO timestamp); "
             "reporting all-time with no window applied"
         )
-    notes.extend(parse_rtk_events(args.rtk_events or list(DEFAULT_RTK_EVENT_PATHS), cutoff_ts, rows))
     notes.extend(parse_agent_jsonl(args.claude_dir, cutoff_ts, args.max_files, rows, "Claude"))
     notes.extend(parse_agent_jsonl(args.codex_dir, cutoff_ts, args.max_files, rows, "Codex"))
 

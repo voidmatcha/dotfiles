@@ -58,35 +58,24 @@ def _main():
     return module
 
 
-class NativeCaptureTest(unittest.TestCase):
-    def test_cli_ingest_loads_only_config_and_native_capture(self):
+class WikiCommandsTest(unittest.TestCase):
+    def test_digest_build_reports_errors(self):
         cli = _main()
-        with tempfile.TemporaryDirectory() as temp:
-            home = Path(temp)
-            native = mock.Mock()
-            native.run.return_value = {"added": 1}
-            modules = {"config": _load("config"), "native_ingest": native}
-            with mock.patch.dict(os.environ, {"LLMWIKI_HOME": temp, "LLMWIKI_VAULT": temp}), \
-                 mock.patch.object(cli, "_load", side_effect=modules.__getitem__), \
-                 mock.patch.object(cli, "_retention") as retention, \
-                 mock.patch("builtins.print") as output:
-                retention.return_value.build.return_value = {"digested": 2}
-                self.assertEqual(cli.main(["ingest"]), 0)
-                retention.return_value.build.return_value = {"errors": 1}
-                self.assertEqual(cli.main(["ingest"]), 1)
-            self.assertEqual(native.run.call_args_list, [mock.call(home)] * 2)
-            self.assertEqual(output.call_args_list[:2], [mock.call({"native": {"added": 1}}),
-                                                         mock.call({"digest": {"digested": 2}})])
+        with tempfile.TemporaryDirectory() as temp, \
+             mock.patch.dict(os.environ, {"LLMWIKI_HOME": temp, "LLMWIKI_VAULT": temp}), \
+             mock.patch.object(cli, "_retention") as retention, mock.patch("builtins.print"):
+            retention.return_value.build.return_value = {"digested": 2}
+            self.assertEqual(cli.main(["digest", "build"]), 0)
+            retention.return_value.build.assert_called_once_with(Path(temp), force=False)
+            retention.return_value.build.return_value = {"errors": 1}
+            self.assertEqual(cli.main(["digest", "build"]), 1)
 
-    def test_web_refresh_retries_native_capture_after_failure(self):
-        web = _load("webview")
-        native = mock.Mock()
-        native.run.side_effect = [OSError("temporary failure"), None]
-        with mock.patch.object(web, "_load", side_effect={"native_ingest": native}.__getitem__), \
-             mock.patch.object(web.time, "sleep", side_effect=[None, None, StopIteration]), \
-             mock.patch("builtins.print"), self.assertRaises(StopIteration):
-            web._refresher(Path("fixture"), 60)
-        self.assertEqual(native.run.call_args_list, [mock.call(Path("fixture"))] * 2)
+    def test_init_creates_private_directories(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            vault, home = Path(tmp) / "vault", Path(tmp) / "state"
+            _load("scaffold").init(vault, home)
+            for folder in (vault, home):
+                self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
 
 
 def write_config(home: Path, text: str) -> None:
@@ -146,7 +135,7 @@ class HooksTest(unittest.TestCase):
                             "--next", "retry", "--status", "blocked"], "", home, vault)
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn("suite green", start(cwd))
-            self.assertEqual(_load("cwdmap").project_at({"s": [("1", str(cwd))]}, "s", "2", ""), "alpha")
+            self.assertEqual(_load("config").project_from_cwd(str(cwd)), "alpha")
             TK.set_status(vault, tid, "done")
             self.assertEqual(start(cwd), "")
             resumed = run_cli(["resume", tid], "", home, vault)
@@ -287,7 +276,7 @@ class HooksTest(unittest.TestCase):
             context = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
             self.assertIn(tid, context)
 
-    def test_session_start_without_cwd_falls_back_to_all_projects(self) -> None:
+    def test_session_start_without_cwd_exposes_no_projects(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             home, vault = Path(d) / "h", Path(d) / "v"
             tid = TK.create(home, vault, "alpha", title="t")
@@ -296,14 +285,19 @@ class HooksTest(unittest.TestCase):
             self.assertNotIn("private", proc.stdout)
             self.assertEqual(proc.returncode, 0)
             context = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-            self.assertIn(tid, context)
+            self.assertEqual(context, "")
 
     def test_user_prompt_records_cwd_once_per_change(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             home, vault = Path(d) / "h", Path(d) / "v"
+            owner = Path(d) / "workspace"
+            owner.mkdir()
+            home.mkdir()
+            (owner / "capture.json").write_text("{}")
+            (home / "workspace-owner").write_text(str(owner))
             for cwd in ("/w/a", "/w/a", "/w/b"):
                 run_cli(["hook-user-prompt"], {"session_id": "s1", "cwd": cwd}, home, vault)
-            rows, _ = ST.read_json(home / "cwd.ndjson")
+            rows, _ = ST.read_json(owner / "cwd.ndjson")
             self.assertEqual([r["cwd"] for r in rows], ["/w/a", "/w/b"])
 
     def test_hooks_fail_open_on_garbage_input(self) -> None:
@@ -454,7 +448,7 @@ NIGHTLY_PLIST = (Path(__file__).parents[1] / "configs" / "llmwiki"
 
 
 class NightlyChainTest(unittest.TestCase):
-    """The nightly job is ingest, compile, snapshot, archive-sync. The snapshot is the only
+    """The nightly job is digest build, compile, snapshot, archive-sync. The snapshot is the only
     copy of what exists nowhere but the vault, and under a bare `set -e` a
     failing compile ended the run before it. One damaged hand-edited page could
     stop every backup from that night on, silently."""
@@ -470,6 +464,7 @@ class NightlyChainTest(unittest.TestCase):
         # $3 is the subcommand in `"$py" -m scripts.llmwiki <cmd>`.
         stub.write_text(
             '#!/bin/sh\nprintf "%s\\n" "$3" >> "$LOG"\n'
+            'if [ "$3" = digest ] && [ "$4" != build ]; then exit 2; fi\n'
             f'[ "$3" != {failing} ] || exit 1\n',
             encoding="utf-8",
         )
@@ -488,16 +483,16 @@ class NightlyChainTest(unittest.TestCase):
             self.assertIn("snapshot", ran, "컴파일이 죽으면 백업이 사라진다")
             self.assertNotEqual(code, 0, "실패는 여전히 종료 코드로 보고돼야 한다")
 
-    def test_snapshot_runs_even_when_ingest_fails(self) -> None:
+    def test_snapshot_runs_even_when_digest_fails(self) -> None:
         with tempfile.TemporaryDirectory() as d:
-            code, ran = self._run(d, "ingest")
-            self.assertEqual(ran, ["ingest", "compile", "snapshot", "archive-sync"])
+            code, ran = self._run(d, "digest")
+            self.assertEqual(ran, ["digest", "compile", "snapshot", "archive-sync"])
             self.assertNotEqual(code, 0)
 
     def test_a_clean_night_exits_zero(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             code, ran = self._run(d, "nothing")
-            self.assertEqual(ran, ["ingest", "compile", "snapshot", "archive-sync"])
+            self.assertEqual(ran, ["digest", "compile", "snapshot", "archive-sync"])
             self.assertEqual(code, 0)
 
 
@@ -546,7 +541,12 @@ class PromptContextTest(unittest.TestCase):
                        LLMWIKI_PYTHON_CANDIDATES=sys.executable)
             env.pop("LLMWIKI_HOME", None)
             env.pop("LLMWIKI_VAULT", None)
-            store = home / ".local/share/llmwiki/cwd.ndjson"
+            store = home / ".local/share/agent-workspace/cwd.ndjson"
+            store.parent.mkdir(parents=True)
+            (store.parent / "capture.json").write_text("{}")
+            marker = home / ".local/share/llmwiki/workspace-owner"
+            marker.parent.mkdir(parents=True)
+            marker.write_text(str(store.parent))
 
             def run(sid):
                 payload = json.dumps({"session_id": sid, "cwd": "/w", "prompt": "한글 'quote' %s \\n"})
@@ -558,7 +558,6 @@ class PromptContextTest(unittest.TestCase):
 
             self.assertEqual(run("s1")[0], "")
             flag = home / ".local/share/agent-workspace/prompt-context"
-            flag.parent.mkdir(parents=True)
             flag.touch()
             out, payload = run("s2")
             self.assertEqual(out, "context " + payload)
@@ -571,18 +570,6 @@ class PromptContextTest(unittest.TestCase):
 
 
 class WorkspaceOwnershipTest(unittest.TestCase):
-    def test_only_opted_in_store_skips_native_scans(self):
-        with tempfile.TemporaryDirectory() as d:
-            home = Path(d)
-            native = _load("native_ingest")
-            with mock.patch.object(native, "_claude_session_files",return_value=[]) as scan:
-                native.run(home, codex_root=home/"empty")
-                self.assertTrue(scan.called)
-                scan.reset_mock()
-                (home/"workspace-owner").write_text(str(home/"external"))
-                native.run(home, codex_root=home/"empty")
-                scan.assert_not_called()
-
     def test_prompt_changes_go_to_owner(self):
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)

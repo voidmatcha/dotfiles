@@ -15,8 +15,21 @@ dotfiles-setup
 ```
 
 Use `dotfiles-setup --dry-run` to preview changes. It still clones `~/dotfiles`.
-Keep that checkout in place for linked settings. See [tap migration](REFERENCE.md#homebrew-tap)
-if you used the old tap or Homebrew asks for trust.
+Keep that checkout in place for linked settings. If Homebrew asks for trust,
+[review the formula](REFERENCE.md#homebrew-tap) before granting it.
+
+### Bitwarden on a new Mac (optional)
+
+Setup installs the Secrets Manager CLI. To use [personal API keys](REFERENCE.md#personal-secrets-on-macos),
+create a read-only machine account for this Mac, then run the following from the checkout.
+Replace `ORG_UUID` with your organization ID and enter the machine token at the hidden prompt.
+
+```sh
+cd ~/dotfiles
+uv run --script scripts/setup-secrets.py ORG_UUID --register
+```
+
+The token stays in macOS Keychain. Run `./scripts/doctor.sh` to check local setup offline.
 
 ## Existing checkout
 
@@ -26,5 +39,10 @@ cd ~/dotfiles
 ./update.sh --check  # Preview updates
 ./update.sh          # Apply updates
 ```
+
+Homebrew upgrades packages in the [Brewfile](Brewfile) to the latest stable
+release available for each formula or cask. Versioned formulas such as
+`python@3.12` and `postgresql@18` stay on their selected release lines.
+Run `brew outdated --verbose` to compare installed and available versions across Homebrew.
 
 [Setup and troubleshooting](REFERENCE.md) · [Session history](REFERENCE.md#llmwiki) · [Verification](REFERENCE.md#verification)

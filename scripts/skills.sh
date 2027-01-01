@@ -13,37 +13,18 @@ CLAUDE_MARKETPLACE_NAME="dotfiles-local"
 CLAUDE_PLUGIN_ID="local-skills@$CLAUDE_MARKETPLACE_NAME"
 CLAUDE_KNOWN_MARKETPLACES_JSON="$HOME/.claude/plugins/known_marketplaces.json"
 CLAUDE_INSTALLED_PLUGINS_JSON="$HOME/.claude/plugins/installed_plugins.json"
-RETIRED_WORKFLOW_SKILLS=(
-  autopilot
-  ralplan
-  ultraqa
-  ultrawork
-  asset-improver
-  cmux-doctor
-  cmux-handoff-runner
-  cmux
-  purplemux-bridge
-)
-RETIRED_LOCKED_SKILL_SOURCES=(
-  "ultrawork=yeachan-heo/oh-my-claudecode"
-)
-
 usage() {
   cat <<'USAGE'
-Usage: scripts/skills.sh [all|claude|codex] [--dry-run] [--retire-only|--local-only]
+Usage: scripts/skills.sh [all|claude|codex] [--dry-run]
 
 Installs repo-local skills through the local plugin/skills path.
   claude  registers this repo as local-skills@dotfiles-local
   codex   symlinks plugins/local-skills/skills/* into ~/.codex/skills
   all     does both (default)
-  --local-only  sync bundled skills without retirement
-  --retire-only  only retire obsolete workflow skills and the graphify package
 USAGE
 }
 
 mode="all"
-retire_only=false
-local_only=false
 while [ "$#" -gt 0 ]; do
   case "$1" in
     all|claude|codex)
@@ -51,10 +32,6 @@ while [ "$#" -gt 0 ]; do
       ;;
     --dry-run)
       DRY_RUN=true
-      ;;
-    --local-only) local_only=true ;;
-    --retire-only)
-      retire_only=true
       ;;
     -h|--help)
       usage
@@ -68,138 +45,6 @@ while [ "$#" -gt 0 ]; do
   esac
   shift
 done
-
-retire_workflow_skills() {
-  local trash_dir="$HOME/.Trash/dotfiles-retired-workflow-skills"
-  local name source destination surface index
-  local -a skill_roots surfaces
-  skill_roots=(
-    "$CODEX_CONFIG_DIR/skills"
-    "$HOME/.agents/skills"
-    "$HOME/.claude/skills"
-  )
-  surfaces=(codex agents claude)
-
-  for ((index = 0; index < ${#skill_roots[@]}; index++)); do
-    surface="${surfaces[$index]}"
-    for name in "${RETIRED_WORKFLOW_SKILLS[@]}"; do
-      source="${skill_roots[$index]}/$name"
-      if [ ! -e "$source" ] && [ ! -L "$source" ]; then
-        continue
-      fi
-      destination="$trash_dir/$surface/$name"
-      if [ -e "$destination" ] || [ -L "$destination" ]; then
-        destination="$(next_backup_path "$destination")"
-      fi
-      if $DRY_RUN; then
-        info "[dry-run] retire $surface workflow skill $name -> $destination"
-        continue
-      fi
-      ensure_dir "$(dirname "$destination")"
-      mv "$source" "$destination"
-      info "Retired $surface workflow skill recoverably: $name -> $destination"
-    done
-  done
-}
-
-retire_workflow_skill_metadata() {
-  local lock_file="$HOME/.agents/.skill-lock.json"
-  local trash_file="$HOME/.Trash/dotfiles-retired-workflow-skills/metadata/.skill-lock.json"
-  local mode="apply" removed
-
-  [ -f "$lock_file" ] || return 0
-  command -v python3 >/dev/null 2>&1 || {
-    warn "python3 not found; cannot retire stale workflow skill metadata"
-    return 1
-  }
-  $DRY_RUN && mode="dry-run"
-  if [ "$mode" = "apply" ]; then
-    trash_file="$(next_backup_path "$trash_file")"
-  fi
-
-  if ! removed="$(python3 - "$lock_file" "$trash_file" "$mode" \
-      "${RETIRED_LOCKED_SKILL_SOURCES[@]}" <<'PY'
-import json
-import os
-import shutil
-import sys
-import tempfile
-from pathlib import Path
-
-lock_file = Path(sys.argv[1])
-backup_file = Path(sys.argv[2])
-mode = sys.argv[3]
-expected = dict(item.split("=", 1) for item in sys.argv[4:])
-
-data = json.loads(lock_file.read_text(encoding="utf-8"))
-skills = data.get("skills")
-if not isinstance(skills, dict):
-    raise SystemExit("skill lock has no object-valued skills field")
-
-retired = [
-    name
-    for name, source in expected.items()
-    if isinstance(skills.get(name), dict)
-    and skills[name].get("source") == source
-]
-if not retired:
-    raise SystemExit(0)
-
-print(", ".join(sorted(retired)))
-if mode == "dry-run":
-    raise SystemExit(0)
-
-backup_file.parent.mkdir(parents=True, exist_ok=True)
-shutil.copy2(lock_file, backup_file)
-for name in retired:
-    del skills[name]
-
-with tempfile.NamedTemporaryFile(
-    "w", encoding="utf-8", dir=lock_file.parent, delete=False
-) as handle:
-    json.dump(data, handle, ensure_ascii=False, indent=2)
-    handle.write("\n")
-    temp_name = handle.name
-os.replace(temp_name, lock_file)
-PY
-  )"; then
-    warn "Could not reconcile retired workflow skill metadata: $lock_file"
-    return 1
-  fi
-
-  [ -n "$removed" ] || return 0
-  if [ "$mode" = "dry-run" ]; then
-    info "[dry-run] retire workflow skill metadata: $removed"
-  else
-    info "Retired workflow skill metadata: $removed (backup: $trash_file)"
-  fi
-}
-
-retire_legacy_graphify() {
-  local graphify_command=""
-  graphify_command="$(command -v graphify 2>/dev/null || true)"
-
-  if ! command -v python3 >/dev/null 2>&1; then
-    [ -z "$graphify_command" ] || \
-      warn "graphify remains installed because python3 cannot verify its package owner"
-    return 0
-  fi
-  if ! python3 -m pip show graphifyy >/dev/null 2>&1; then
-    [ -z "$graphify_command" ] || \
-      warn "graphify at $graphify_command is not owned by the graphifyy package; leaving it untouched"
-    return 0
-  fi
-  if $DRY_RUN; then
-    info "[dry-run] python3 -m pip uninstall -y graphifyy"
-    return 0
-  fi
-  if python3 -m pip uninstall -y graphifyy >/dev/null; then
-    hash -r 2>/dev/null || true
-    info "Removed retired graphifyy package"
-  else
-    warn "Could not remove retired graphifyy package"
-  fi
-}
 
 install_codex_local_skills() {
   local skills_dir="$CODEX_CONFIG_DIR/skills"
@@ -468,21 +313,6 @@ install_claude_local_plugin() {
 
   return "$failed"
 }
-
-if $local_only; then
-  if $retire_only; then
-    warn "--local-only and --retire-only are mutually exclusive"
-    exit 2
-  fi
-  if [ "$mode" != codex ]; then install_claude_local_plugin; fi
-  if [ "$mode" != claude ]; then install_codex_local_skills; fi
-  exit 0
-fi
-
-retire_workflow_skills
-retire_workflow_skill_metadata
-retire_legacy_graphify
-$retire_only && exit 0
 
 if [ "$mode" != codex ]; then
   install_claude_local_plugin

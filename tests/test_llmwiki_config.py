@@ -111,12 +111,7 @@ class VaultResolutionTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             env = {k: v for k, v in os.environ.items() if k != "LLMWIKI_VAULT"}
             with mock.patch.dict(os.environ, env, clear=True):
-                with mock.patch.object(CFG, "DEFAULT_VAULT", Path(d) / "Projects/llmwiki"), \
-                        mock.patch.object(CFG, "LEGACY_VAULT", Path(d) / "Documents/llmwiki"):
-                    self.assertEqual(CFG.vault(Path(d)), Path(d) / "Projects/llmwiki")
-                    (Path(d) / "Documents/llmwiki").mkdir(parents=True)
-                    self.assertEqual(CFG.vault(Path(d)), Path(d) / "Documents/llmwiki")
-                    (Path(d) / "Projects/llmwiki").mkdir(parents=True)
+                with mock.patch.object(CFG, "DEFAULT_VAULT", Path(d) / "Projects/llmwiki"):
                     self.assertEqual(CFG.vault(Path(d)), Path(d) / "Projects/llmwiki")
 
     @requires_tomllib

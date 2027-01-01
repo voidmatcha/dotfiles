@@ -168,24 +168,6 @@ info "Checking ccusage..."
 ensure_npm_global_latest "ccusage" "ccusage" \
   || warn "ccusage install/update failed — check manually"
 
-# ── rtk (Claude Code hook for LLM token savings) ──
-# `rtk init --global --hook-only` registers the in-place hook without appending
-# an @RTK.md import to the always-loaded CLAUDE.md (settings.json calls
-# `rtk hook claude` directly instead of a wrapper script under
-# ~/.claude/hooks/). claude-settings.json reflects that.
-info "Checking rtk hook setup..."
-if $DRY_RUN; then
-  info "[dry-run] Skipping rtk init --global --hook-only"
-elif command -v rtk &>/dev/null; then
-  if rtk init --global --hook-only; then
-    info "rtk hook registered (restart Claude Code to activate)"
-  else
-    warn "rtk init failed — Claude Code will run without RTK compression; not blocking install"
-  fi
-else
-  warn "rtk not installed (brew bundle should have it) — skipping"
-fi
-
 # ── agent statusline helpers ──
 # Claude's statusLine is command-based, so a small wrapper can prepend the
 # current session label while delegating to the existing HUD.
@@ -266,11 +248,9 @@ for tool_pkg in "twitter-cli" "rdt-cli"; do
 done
 
 # Initial browser-login flow — interactive, must be run by the user manually.
-# Keep the reminder behind the unified auth entry point rather than teaching
-# each provider's storage details here.
 if ! $DRY_RUN; then
   if command -v rdt &>/dev/null && [ ! -f "$HOME/.config/rdt-cli/credential.json" ]; then
-    warn "Social browser login is incomplete — run: dotfiles-auth setup social"
+    warn "Social browser login is incomplete — run: rdt login"
   fi
 fi
 

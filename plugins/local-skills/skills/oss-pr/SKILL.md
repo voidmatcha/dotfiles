@@ -13,6 +13,8 @@ Respect the requested stopping point: opportunity search, readiness check, imple
 4. For implementation or verification, use the project's narrow checks first. Use review-loop for material regression risk or repeated review. If Magpie is installed and configured, reuse appropriate read-only triage or pre-first-pr-check evidence. Check its assumptions against the target project. No required external dependency.
 5. For a draft or readiness decision, use [PR evidence](references/draft.md). Keep a missing check visible. Never publish, assign, or contact maintainers as part of preparing a draft.
 
+When asked which contributions are worth pursuing or whether to stand behind a submission recommendation, use `bet-your-life` to weigh user impact and maintenance cost separately from technical correctness. Skip this step for discovery or drafting alone.
+
 ## Before an authorized push
 
 1. Read the applicable CI workflows and project scripts. Run the relevant local checks, including lint, formatting, type checks and tests where configured. Run them explicitly even in a new worktree where Git hooks may be absent.

@@ -182,11 +182,10 @@ class QueriesTest(unittest.TestCase):
             rows = QR.list_open(vault, "p")
             self.assertEqual(rows[0]["id"], brand_new)
 
-    def test_list_open_matches_a_task_stored_under_a_raw_project_name(self) -> None:
-        """Read-time normalization repairs vault rows written before the fix."""
+    def test_list_open_applies_current_project_blocklist(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             home, vault = Path(d) / "h", Path(d) / "v"
-            VIO.write_page(vault / "tasks" / "T-0001-legacy.md", {
+            VIO.write_page(vault / "tasks" / "T-0001-blocked.md", {
                 "type": "task", "id": "T-0001", "title": "옛 태스크",
                 "project": "Documents", "status": "doing",
             }, "본문\n")

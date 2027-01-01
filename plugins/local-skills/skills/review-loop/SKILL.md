@@ -61,6 +61,8 @@ When independent verification is authorized, ask two reviewers to check the fact
 
 ## Decide when to stop
 
+When asked whether to act on the findings or reconsider a recommendation, use `bet-your-life` with the evidence already gathered. Skip this step for a findings-only review.
+
 - Apply the [completion check](references/completion.md). Stop when acceptance checks hold and no material finding remains, or when the next pass would repeat the same evidence. If blocked, state the smallest missing check and its consequence. Honor explicit review budgets.
 
 Lead with consequential findings, location and evidence. Include verification limits even when there are no findings. No automatic commits, posting or thread resolution.

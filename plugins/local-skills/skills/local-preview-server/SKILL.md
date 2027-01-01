@@ -36,6 +36,6 @@ scripts/local-preview-server.sh stop --port 8377
 ```
 
 - A file preview copies only the requested file to a private root. Restart to refresh the copy. Directory previews serve that directory at `/`.
-- The detached server records PID and process identity under `${XDG_STATE_HOME:-$HOME/.local/state}/local-preview-server/`. Restart and stop affect only a verified helper process. A live legacy tmux listener requires manual cleanup.
+- The detached server records PID and process identity under `${XDG_STATE_HOME:-$HOME/.local/state}/local-preview-server/`. Restart and stop affect only a verified helper process. Unrecognized state is preserved for manual inspection.
 - Check `STATUS=ok`, `LISTENER_VERIFY=ok` and `LOCAL_VERIFY=ok`. Use the actual `PORT` in `T3_TARGET` and `STOP_COMMAND`. A busy `REQUESTED_PORT` can cause a fallback to a different port.
 - The helper reports `LOCAL_URL`, `PREFERRED_URL`, optional `LAN_URL`, `ROOT`, `TARGET`, `BIND_ADDR`, `SESSION`, `PROCESS_MODE` and `LOG`. Keep private diagnostics local.

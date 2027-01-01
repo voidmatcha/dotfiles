@@ -21,7 +21,6 @@ brew "fzf"                      # fuzzy finder (Ctrl+R etc.)
 brew "atuin"                    # SQLite-backed shell history with sync
 brew "direnv"                   # auto-load per-directory env from .envrc
 brew "zoxide"                   # smarter cd with directory learning
-brew "rtk"                      # CLI proxy for 60-90% LLM token savings
 brew "whisper-cpp"
 brew "vercel-cli"               # Vercel deployment CLI
 brew "postgresql@18"            # PostgreSQL database (pinned major; keg-only — link/PATH as needed)
@@ -48,7 +47,6 @@ brew "poppler"                  # PDF tools (pdftotext, pdftoppm)
 brew "python@3.12"              # Homebrew Python 3.12 (pyenv manages project Pythons)
 brew "rust"                     # Rust toolchain
 brew "subversion"               # svn client
-brew "terminal-notifier"        # macOS notifications from the shell
 
 
 # ── GUI apps (Cask) ──

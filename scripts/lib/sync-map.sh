@@ -7,7 +7,7 @@
 restart_note_for_path() {
   local path="$1"
   case "$path" in
-    configs/claude-settings.json|configs/hooks/*|configs/CLAUDE.md|configs/RTK.md)
+    configs/claude-settings.json|configs/hooks/*|configs/CLAUDE.md)
       printf 'Claude Code 재시작 필요 (설정과 훅은 세션 시작 시 로드된다)\n' ;;
     configs/codex/*)
       printf 'Codex 재시작 필요\n' ;;

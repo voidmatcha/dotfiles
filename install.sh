@@ -110,10 +110,7 @@ link_file "$DOTFILES_DIR/configs/.gitconfig-personal"  "$HOME/.gitconfig-persona
 link_file "$DOTFILES_DIR/configs/.gitconfig-work"      "$HOME/.gitconfig-work"
 link_file "$DOTFILES_DIR/configs/.gitignore_global"    "$HOME/.gitignore_global"
 ensure_dir "$HOME/.local/bin"
-link_file "$DOTFILES_DIR/scripts/auth.sh"              "$HOME/.local/bin/dotfiles-auth"
-ensure_dir "$HOME/.local/share/zsh/site-functions"
-link_file "$DOTFILES_DIR/configs/zsh-completions/_dotfiles-auth" \
-  "$HOME/.local/share/zsh/site-functions/_dotfiles-auth"
+bash "$DOTFILES_DIR/scripts/install-bws.sh"
 
 # shared agent config (canonical)
 ensure_dir "$HOME/.agent"
@@ -127,11 +124,8 @@ link_file "$DOTFILES_DIR/configs/AGENTS.md" "$HOME/.agent/AGENTS.md"
 ensure_dir "$HOME/.claude/hooks" "$HOME/.claude/plugins" "$HOME/.claude/commands" "$HOME/.claude/agents"
 link_file "$DOTFILES_DIR/configs/claude-settings.json" "$HOME/.claude/settings.json"
 link_file "$DOTFILES_DIR/configs/CLAUDE.md"            "$HOME/.claude/CLAUDE.md"
-link_file "$DOTFILES_DIR/configs/RTK.md"               "$HOME/.claude/RTK.md"
 link_file "$DOTFILES_DIR/configs/hooks/pretool-guard.sh" "$HOME/.claude/hooks/pretool-guard.sh"
-link_file "$DOTFILES_DIR/configs/hooks/skill-md-edit-warn.sh" "$HOME/.claude/hooks/skill-md-edit-warn.sh"
 link_file "$DOTFILES_DIR/configs/hooks/work-scope-guard.sh" "$HOME/.claude/hooks/work-scope-guard.sh"
-link_file "$DOTFILES_DIR/configs/hooks/context-check.sh" "$HOME/.claude/hooks/context-check.sh"
 link_file "$DOTFILES_DIR/configs/llmwiki/hook-session-start.sh" "$HOME/.claude/hooks/llmwiki-session-start.sh"
 link_file "$DOTFILES_DIR/configs/llmwiki/hook-user-prompt.sh" "$HOME/.claude/hooks/llmwiki-user-prompt.sh"
 
@@ -176,8 +170,6 @@ ensure_dir "$HOME/Library/LaunchAgents"
 ensure_dir "$HOME/Library/Logs"
 render_file "$DOTFILES_DIR/configs/llmwiki/com.user.llmwiki.plist" \
   "$HOME/Library/LaunchAgents/com.user.llmwiki.plist"
-render_file "$DOTFILES_DIR/configs/llmwiki/com.user.llmwiki-web.plist" \
-  "$HOME/Library/LaunchAgents/com.user.llmwiki-web.plist"
 
 reload_launch_agent() {
   local label="$1" plist="$2"
@@ -199,11 +191,9 @@ reload_launch_agent() {
 }
 
 if $DRY_RUN; then
-  info "[dry-run] launchctl bootstrap com.user.llmwiki, com.user.llmwiki-web"
+  info "[dry-run] launchctl bootstrap com.user.llmwiki"
 elif command -v launchctl >/dev/null 2>&1; then
-  for _job in com.user.llmwiki com.user.llmwiki-web; do
-    reload_launch_agent "$_job" "$HOME/Library/LaunchAgents/$_job.plist" || true
-  done
+  reload_launch_agent "com.user.llmwiki" "$HOME/Library/LaunchAgents/com.user.llmwiki.plist" || true
 fi
 # 주간 점검. 검사가 있어도 아무도 돌리지 않으면 두 달이 지나간다.
 render_file "$DOTFILES_DIR/configs/launchd/com.user.dotfiles-doctor.plist" \
@@ -227,10 +217,6 @@ ensure_dir "$HOME/.codex"
 # Codex config is a mutable local file. scripts/codex.sh copies the portable
 # template and preserves machine-local project/plugin/hook state; do not symlink
 # it or Codex runtime writes can dirty this repo.
-
-RTK_CONFIG_DIR="$HOME/Library/Application Support/rtk"
-ensure_dir "$RTK_CONFIG_DIR"
-link_file "$DOTFILES_DIR/configs/rtk-config.toml"     "$RTK_CONFIG_DIR/config.toml"
 
 # ── 7. Claude Code ──
 info "7/10 Setting up Claude Code..."
@@ -279,19 +265,9 @@ info "Restart your terminal or run 'source ~/.zshrc'."
 # ── Manual one-time login flows (interactive — surface one entry point) ──
 echo ""
 warn "=== One-time browser sessions ==="
-warn "  dotfiles-auth setup social   # X/Twitter, Reddit"
-warn "Sessions remain in each provider's local browser profile; they are not copied into shell variables."
-info "  yt-dlp needs no login; Jina Reader and defuddle need no login by default."
-info ""
-info "=== Unified authentication ==="
-info "  dotfiles-auth status          # no secret values are read or printed"
-info "  dotfiles-auth catalog         # credential owner + route map, no values"
-info "  dotfiles-auth setup all       # OAuth flows + official token pages"
-info "  dotfiles-auth setup personal  # browser OAuth for gh/Codex/Figma/Atlassian"
-info "  dotfiles-auth setup social    # provider-owned X/Reddit sessions"
-info "  dotfiles-auth set all         # personal + work-read tokens -> Keychain"
-info "  dotfiles-auth register sentry SENTRY_AUTH_TOKEN work-ro  # any CLI/SDK/MCP token"
-info "  dotfiles-auth profile set work-ro  # repository-local routing"
+warn "  Use the signed-in X browser profile and rdt login for Reddit."
+info "  Personal API keys: see REFERENCE.md for Bitwarden enrollment."
+info "  Native sessions: gh auth login and codex login."
 info "  GitHub Operations on the public dotfiles use 'gh' CLI directly."
 info "  The company overlay (if active) adds GitHub MCP servers — see company/AGENTS-company.md."
 info ""

@@ -12,7 +12,7 @@ One local operating layer for:
 Start points:
 
 - **Policy**: [`configs/AGENTS.md`](configs/AGENTS.md), [`configs/CLAUDE.md`](configs/CLAUDE.md), [`configs/codex/AGENTS.md`](configs/codex/AGENTS.md), [`configs/codex/config.toml`](configs/codex/config.toml)
-- **Measurement**: [Evidence summary](#evidence-summary-2026-07-06), [`configs/RTK.md`](configs/RTK.md)
+- **Measurement**: [Evidence summary](#evidence-summary-2026-07-06)
 - **Safety**: [`configs/hooks/pretool-guard.sh`](configs/hooks/pretool-guard.sh), [`plugins/local-skills/skills`](plugins/local-skills/skills)
 - **Verification**: [`scripts/verify.sh`](scripts/verify.sh), [`tests/scripts.bats`](tests/scripts.bats), [`scripts/doctor.sh`](scripts/doctor.sh)
 
@@ -22,7 +22,6 @@ These are separate counters, not one additive savings total.
 
 | Surface | Current evidence | Safe interpretation |
 | --- | --- | --- |
-| [RTK] ingress reduction | `rtk gain` records command-output reduction estimates. The hook keeps search rewrites and bypasses `cat`/`head`/`tail`, whose default RTK read path returns full content. | Directional tool-output estimate only. Do not report it as realized token or billing savings. |
 | Public usage ledger | [Tokscale]: 93.711B tokens and 95.8% cache-read through 2026-07-05. | Public token-mix snapshot. Not causality proof for one repo change. |
 | Headroom proxy health *(retired 2026-08)* | 22,337 routed requests. 18,469 cached (82.7%). 54 failed (0.24%). 0 rate-limited. 1 cache-bust. | Measured while the Headroom proxy was in use. It is proxy telemetry, never a token-savings figure — output-token savings were never claimed, because no baseline or holdout run existed. Kept as a record of what was measured; the layer has since been removed. |
 
@@ -99,7 +98,7 @@ The point is not to make [Claude Code] and [Codex] identical. The point is to ke
 
 Claude imports `@~/.agent/AGENTS.md` through [`configs/CLAUDE.md`](configs/CLAUDE.md). In plain terms, it imports ~/.agent/AGENTS.md.
 
-Antigravity CLI setup links the shared rules to `~/.gemini/config/AGENTS.md` and the installed Codex `project-resume` and `local-preview-server` skills under `~/.gemini/config/skills/`. It preserves existing overrides and the separate Tessl rules. Run `bash scripts/antigravity.sh` after installing the skill or CLI, then start a new session.
+Antigravity CLI setup links the shared rules to `~/.gemini/config/AGENTS.md` and the installed Codex `project-resume`, `local-preview-server`, `review-loop`, `hypothesis-debugging` and `verify-output` skills under `~/.gemini/config/skills/`. It registers `pretool-guard` for `run_command` in `~/.gemini/config/hooks.json` and keeps the other hooks there. It also lets the terminal sandbox read the linked git config files, without which every git command fails. It preserves existing overrides and the separate Tessl rules. Run `bash scripts/antigravity.sh` after installing the skill or CLI, then start a new session.
 
 Codex setup writes `~/.codex/config.toml` from [`configs/codex/config.toml`](configs/codex/config.toml). It enables `[features] goals = true`, keeps `mcp_servers` entries in generated TOML, and installs Codex skills with `scripts/skills.sh codex`.
 On upgrades, `scripts/codex.sh` updates a standalone Codex installation in place and uses npm otherwise.
@@ -110,29 +109,27 @@ with independently bounded parallel lanes. Neither mode broadens task scope.
 
 | Surface | Role | Source |
 | --- | --- | --- |
-| [Claude Code] | Claude execution with shared AGENTS.md rules, hooks, MCP, and [RTK] policy. | [`scripts/claude.sh`](scripts/claude.sh), [`configs/CLAUDE.md`](configs/CLAUDE.md), [`configs/claude-settings.json`](configs/claude-settings.json) |
+| [Claude Code] | Claude execution with shared AGENTS.md rules, hooks and MCP. | [`scripts/claude.sh`](scripts/claude.sh), [`configs/CLAUDE.md`](configs/CLAUDE.md), [`configs/claude-settings.json`](configs/claude-settings.json) |
 | [Codex] | Codex execution with goals and native subagents. Automatic memory is disabled for Claude and Codex. | [`scripts/codex.sh`](scripts/codex.sh), [`configs/codex/config.toml`](configs/codex/config.toml) |
-| [RTK] | Command-output compression before noisy shell output enters context. | [`configs/RTK.md`](configs/RTK.md), [`configs/rtk-config.toml`](configs/rtk-config.toml) |
 | Local skills | Repo-owned procedures for context pressure, handoff, verification, previews, cleanup, and provenance. | [`plugins/local-skills/skills`](plugins/local-skills/skills) |
 | [llmwiki](#llmwiki) | Work history from both harnesses compiled into one Obsidian vault. | [`scripts/llmwiki`](scripts/llmwiki), [`configs/llmwiki`](configs/llmwiki) |
 
 ### llmwiki
 
-Session history lives in per-harness stores that nothing reads together, so
-"what did we decide about X" has no answer a month later. llmwiki imports that
-history incrementally and compiles it into an Obsidian vault that both Claude
-and Codex write into and a human can edit.
+Keep the Obsidian vault and runtime data private. Configure agent-workspace
+to capture Claude and Codex sessions and replicate events to llmwiki. Check
+the connection with `bash scripts/doctor.sh`. At 04:00, llmwiki builds digests,
+compiles the vault, takes a snapshot and syncs AgentsView. Each step runs
+even if the previous step fails.
 
 | Piece | What it does |
 | --- | --- |
-| `ingest` | Deterministically parses Claude Code's and Codex's own native session JSONL logs (`~/.claude/projects`, `~/.codex/sessions`) into an append-only event log — no LLM re-summarization, no external plugin. Then runs `digest build`. |
 | `digest` | Keeps the important parts of each session for the long term, checks them against the original and lists originals that are safe to remove. Never deletes a session. |
 | `compile` | Rewrites vault views from those events, but only between `GEN:` markers. Everything outside them is human-owned and never touched. |
 | `search`, `list-open`, `status` | An `rg` wrapper over the vault plus task queries. Use `digest search` for past sessions. No embeddings, no vector store. |
-| `archive-sync` | Updates AgentsView, the backup copy of full sessions. Runs last each night and stops after two hours or when the disk runs low. |
-| `serve` | Read-only vault viewer on `127.0.0.1`. |
+| `archive-sync` | Updates the local AgentsView archive offline. Runs last each night. Stops after two hours or below 3 GB free. An interrupted rebuild needs room for another database plus 3 GB. |
 | `snapshot` | Dated backups of authored vault content and the lesson ledger. Generated sections are cleared in the copy. |
-| Hooks | `SessionStart` injects the current project's open tasks (up to 5 tasks and 480 characters, including the latest next step and verified result). A session named `T-0043` selects just that open task, even outside its checkout. `UserPromptSubmit` records cwd changes so work can be attributed to a project. Both fail open, and log their failures. |
+| Hooks | `SessionStart` injects the current project's open tasks (up to 5 tasks and 480 characters, including the latest next step and verified result). A session named `T-0043` selects just that open task, even outside its checkout. `UserPromptSubmit` records cwd changes in agent-workspace so work can be attributed to a project. Both fail open, and log their failures. |
 
 Snapshots exclude settings, Git metadata, caches, symlinks, generated indexes,
 event logs, session bindings and working directories. Only `lessons.ndjson` and
@@ -221,15 +218,13 @@ Local skills turn recurring session decisions into named, checkable procedures. 
 
 | Use case | Item | What it does |
 | --- | --- | --- |
-| Plan and verify a motion sequence. | [`motion-director`](plugins/local-skills/skills/motion-director/SKILL.md) | Compare visual directions and check rendered frames. |
-| Create a multi-shot explainer. | [`explainer-default`](plugins/local-skills/skills/explainer-default/SKILL.md) | Use a structured sequence of shots. |
+| Plan and verify a motion sequence. | [`motion-director`](plugins/local-skills/skills/motion-director/SKILL.md) | Choose an explainer style, consult GSAP guides and check rendered frames. |
 | Create a continuous explainer. | [`explainer-engaging`](plugins/local-skills/skills/explainer-engaging/SKILL.md) | Follow one object through a single take. |
 | Create a short teaser. | [`explainer-high-energy`](plugins/local-skills/skills/explainer-high-energy/SKILL.md) | Time kinetic type and cuts to the beat. |
-| Animate elements with GSAP. | [`gsap-core`](plugins/local-skills/skills/gsap-core/SKILL.md) | Choose tween properties and easing. |
-| Sequence GSAP animations. | [`gsap-timeline`](plugins/local-skills/skills/gsap-timeline/SKILL.md) | Coordinate timing, labels and playback. |
 | Set up a Three.js scene. | [`threejs-fundamentals`](plugins/local-skills/skills/threejs-fundamentals/SKILL.md) | Configure the camera, scene and renderer. |
 | Animate a Three.js scene. | [`threejs-animation`](plugins/local-skills/skills/threejs-animation/SKILL.md) | Control keyframes, clips and mixers. |
 | Review a change, stress-test assumptions and recheck findings. | [`review-loop`](plugins/local-skills/skills/review-loop/SKILL.md) | Keep failure evidence, healthy controls and remaining gaps separate. |
+| Reassess a recommendation before acting on it. | [`bet-your-life`](plugins/local-skills/skills/bet-your-life/SKILL.md) | Weigh the strongest objection and explain what would change the decision. |
 | Assess unclaimed work or prepare an upstream PR. | [`oss-pr`](plugins/local-skills/skills/oss-pr/SKILL.md) | Check overlap, project policy and evidence before drafting. |
 | Practice explaining the reasoning behind a real patch. | [`oss-tutor`](plugins/local-skills/skills/oss-tutor/SKILL.md) | Predict outcomes and explain tradeoffs in your own words. |
 | Need public internet evidence beyond the repo. | [`agent-reach`](plugins/local-skills/skills/agent-reach/SKILL.md) | Routes public web, GitHub, social, video, and RSS research while keeping internal URLs out of hosted readers. |
@@ -243,13 +238,10 @@ Local skills turn recurring session decisions into named, checkable procedures. 
 | Refresh everything the llmwiki vault tracks in one request. | [`vault-refresh`](plugins/local-skills/skills/vault-refresh/SKILL.md) | Reads the vault's private refresh manifest, runs only the areas that are due (job postings through `job-watch`, web areas through parallel research agents), verifies changes at official sources, and ends with one dated synthesis ranked by the user's stated goal. What is tracked stays in the vault. |
 | Preview a running app or static site. | [`local-preview-server`](plugins/local-skills/skills/local-preview-server/SKILL.md) | Verifies the local server and opens the requested T3 preview. |
 | Track backlogs and handoffs locally. | `project-resume` | Use `~/.local/bin/agent-workspace` for task IDs, decisions and checkpoints. Keep private working notes outside the checkout. |
-| Track imported workflow assets. | [`source-provenance`](plugins/local-skills/skills/source-provenance/SKILL.md) | Records standard Agent Skills provenance metadata and audits source, license, import mode, and local modifications. |
 | Fact-check README, PR, or report claims. | [`verify-output`](plugins/local-skills/skills/verify-output/SKILL.md) | Extracts claims, tries to refute them, and classifies the result. |
 | Open worktrees in browser VS Code. | [`worktree-open`](plugins/local-skills/skills/worktree-open/SKILL.md) | Builds deterministic code-server links for one worktree or all worktrees. |
 
 For a session handoff, save a checkpoint with `agent-workspace` and reuse the task ID in T3.
-
-`asset-improver` is retained under [`plugins/local-skills/quarantine/`](plugins/local-skills/quarantine/) for possible salvage, but it is not published as a skill. Its old workflow depends on skill names that are not portable across the installed runtimes, contains a machine-specific eval path, and can perform destructive Git recovery.
 
 Keep `agent-reach` health checks non-mutating: use `agent-reach --version`, not
 `agent-reach doctor`. The upstream doctor can recreate generic copies under
@@ -266,79 +258,58 @@ Claude/Codex sessions.
 | [Codex] MCP | [`configs/codex/config.toml`](configs/codex/config.toml) | Registers [context7] and [OpenAI Docs MCP]. |
 | Company/local fallback | `company/` overlay when present | Uses company-scoped MCP or local browser surfaces when hosted tools are inappropriate. |
 
-Claude setup also removes the repository's explicit retired user-scope MCP
-allowlist, including `chrome-devtools`, `figma-developer-mcp` and `zeplin`, on older
-machines. It does not prune unknown or independently managed MCP registrations.
+Claude setup manages only the MCP servers declared in its configuration.
 
-Credentials stay outside Git and should not be copied into every client config.
-`dotfiles-auth` centralizes browser login, macOS Keychain storage, safe status
-checks, repository routing, and process-scoped injection:
+### Personal secrets on macOS
+
+The source of service names is [configs/secrets.json](configs/secrets.json).
+Run `bash scripts/install-bws.sh` for the standalone bindings or use the normal
+install. This installs the pinned [Bitwarden CLI](https://bitwarden.com/help/secrets-manager-cli/)
+for Secrets Manager and links the consumers. Each Mac needs its own machine account.
+The current setup targets Bitwarden US.
+
+1. In the intended personal organization, enable Secrets Manager. Create
+   `personal-tools` and `motion`. Give this Mac read access to those two projects.
+2. Run `uv run --script scripts/setup-secrets.py ORG_UUID --register` from the checkout.
+   Supply the organization UUID and enter this Mac's reader token at the hidden
+   Keychain prompt. An existing reader is reused. Normal installs never prompt.
+3. Enrollment verifies remote reads and writes only IDs to
+   `~/.config/dotfiles/bitwarden.json`. Each lookup reads the current value.
+   Run `./scripts/doctor.sh` to check the CLI, index and Keychain item locally.
+   Repeat enrollment after recreating a record. Updating its value in place needs no setup.
+
+To rotate a machine reader, use the hidden prompt below and repeat enrollment.
+Never append a token after `-w`.
 
 ```bash
-dotfiles-auth status
-dotfiles-auth catalog                # names, routes, bindings, and stores; no values
-dotfiles-auth setup all               # all OAuth flows + token-management pages
-dotfiles-auth setup personal          # gh, Codex, Figma, Atlassian browser login
-dotfiles-auth setup social            # X/Twitter, Reddit browser sessions
-dotfiles-auth set all                 # personal + work-read credentials
-dotfiles-auth register sentry SENTRY_AUTH_TOKEN work-ro
-dotfiles-auth set sentry              # Keychain owns the hidden one-time prompt
-dotfiles-auth profile set work-ro     # writes only to this repo's .git/config
-dotfiles-auth run work-ro -- sentry-cli info
-dotfiles-auth run work-rw -- codex    # RW credentials remain command-scoped
+security add-generic-password -U -a "$(id -un)" -s io.voidmatcha.dotfiles.bitwarden -w
 ```
 
-Zsh completion covers commands, setup scopes, profiles, and registered
-environment-token names. Restart the terminal or run `source ~/.zshrc` after
-installation, then use `dotfiles-auth <TAB>`; completion reads only the safe
-`catalog` metadata and never retrieves Keychain values.
+Provision personal entries in Bitwarden before enrollment. The setup command
+only reads the vault. A missing binding or denied lookup stops the consumer.
 
-`setup all`, `setup personal`, and `setup work` open the official Figma,
-Zeplin, and Atlassian token-management pages after the supported OAuth flows.
-Confirm the active browser account before generating a personal or work token;
-the command opens an allowlisted page but never reads browser storage or copies
-cookies. A failed browser launch is reported without aborting the other login
-flows.
+Claude Code fetches its Exa key at connection time through `with-exa --mcp-headers`,
+including in T3. Use `gemini-tts take.wav "Hello"` for voice and `with-exa COMMAND` for
+other tools needing Exa. All require the personal Git include and reject the work
+include, based on the session directory. Plain Claude and Codex use native logins. Keep company access in the
+company overlay. Never export the machine token globally.
+Use `gh auth login`, `codex login`, the browser's X profile and `rdt login`
+for provider-owned sessions. Keep Jira and Confluence read-only.
 
-The default is `personal-ro`. A repository can select `work-ro` through local
-Git config; `work-rw` cannot be persisted. Claude and Codex shell wrappers call
-`dotfiles-auth run auto`, so Keychain values reach only the selected child
-process. Figma and Zeplin use separate personal/work Keychain entries; the
-selected profile exposes only the conventional `FIGMA_API_KEY` and
-`ZEPLIN_ACCESS_TOKEN` names for clients that need them. Git HTTPS continues
-to use `git-credential-osxkeychain`, `gh auth
-login` uses the system credential store, and SSH passphrases use the same
-Keychain through `UseKeychain`.
+### Zeppelin merges
 
-`dotfiles-auth catalog` is the discovery contract for both people and agents.
-It reports each credential's kind, profile route, environment binding, and
-storage owner—including Git and browser-managed sessions—without retrieving a
-secret value. Use it instead of searching Keychain, browser profiles, or shell
-files for credentials.
+Run `zeppelin-merge --pr NUMBER --dry-run` inside the Apache Zeppelin checkout.
+The launcher uses the local Apache remote's master version of `dev/merge_pr.py`.
+It ignores any inherited Jira token. Only `--resolve-jira` requests the optional
+`ZEPPELIN_JIRA_ACCESS_TOKEN` binding from `personal-tools`. The token is passed
+in memory to the merge tool and stays out of child Git processes.
+The launcher checks Apache Jira identity before it starts a merge with issue resolution.
+If authentication fails, update the existing Bitwarden entry in place.
+Do not pass a Jira token as an argument. A real merge with `--resolve-jira`
+can change Jira issues. Only use that flag for an intended resolution.
 
-`set personal`, `set work`, and `set all` batch the registered credentials;
-`set all` intentionally excludes `work-rw`. Any environment-token consumer—CLI,
-SDK, automation, or MCP—can use `register <name> <ENV_VAR> <profile>` without an
-auth-script edit. Routing metadata lives at
-`~/.config/dotfiles-auth/credentials.tsv`, while the value stays in Keychain.
-`unregister <name>` removes both. The consuming program must still support the
-declared environment variable; registration does not install or reconfigure it.
-
-Browser sessions are a separate credential kind. [twitter-cli]
-uses the signed-in browser directly by default, and [rdt-cli] owns its saved
-Reddit session. `dotfiles-auth setup social` orchestrates those supported login
-flows and `status` reports their local state, but it never copies raw cookies
-into the shared environment. If a different client truly requires literal
-token variables, register those variables individually and route them only to
-the required profile.
-
-Jira and Confluence use the selected Atlassian identity. The shared setup does
-not register Figma, Zeplin or Atlassian MCP servers. Removing these registrations
-leaves the separate personal and work credentials in Keychain intact.
-
-Use `personal-ro` for personal Jira/Confluence reads, `work-ro` for company
-reads, and `work-rw` only for an explicitly requested mutation. The token scopes
-remain the actual read/write boundary.
+After provisioning this binding, repeat the read-only enrollment command above.
+Hosts without the binding can keep using Exa and speech synthesis.
 
 Keep internal URLs out of hosted readers and search tools such as [Exa] and [Jina Reader]. Use the matching local browser profile.
 
@@ -377,10 +348,7 @@ be rediscovered from the site's own index before it is recorded as removed.
 Use `agent-browser get text <selector>` or `agent-browser eval <js>` to inspect
 the page; close an existing daemon first when a different profile matters.
 
-For a byte-exact Claude Bash result, redirect `rtk proxy <cmd>` output to a
-temporary file and inspect that file directly; the proxy alone is not evidence
-that a surrounding transcript preserved every byte. For an explicit
-context-pressure diagnosis, run
+For an explicit context-pressure diagnosis, run
 `python3 plugins/local-skills/skills/context-check/scripts/context_check.py diagnose --cwd "$PWD"`.
 
 #### Research fact policy
@@ -415,8 +383,7 @@ Some local sessions intentionally run with broad filesystem permissions. These t
 
 | Guard | Surface | Catches |
 | --- | --- | --- |
-| [`pretool-guard`](configs/hooks/pretool-guard.sh) | `PreToolUse` hook for Bash in Claude (settings) and Codex (`~/.codex/hooks.json`, registered by `scripts/codex.sh`). Fails closed when it cannot inspect a command. | Force pushes, `git reset --hard`, recursive deletes of `/` or the home directory, `.env` reads, and downloads piped into a shell. |
-| [`skill-md-edit-warn`](configs/hooks/skill-md-edit-warn.sh) | Claude `PostToolUse` warning. | `SKILL.md` edits made after the session already loaded skill instructions. |
+| [`pretool-guard`](configs/hooks/pretool-guard.sh) | `PreToolUse` hook for Bash in Claude (settings) and Codex (`~/.codex/hooks.json`, registered by `scripts/codex.sh`). Antigravity runs it for `run_command` through [an adapter](configs/hooks/antigravity-pretool-guard.py). Fails closed when it cannot inspect a command. | Force pushes, `git reset --hard`, recursive deletes of `/` or the home directory, `.env` reads, and downloads piped into a shell. |
 | `permissions.deny` | [`configs/claude-settings.json`](configs/claude-settings.json) | Known secret paths and risky hosted-tool surfaces in Claude Code. |
 
 ## Safety and local previews
@@ -458,17 +425,6 @@ The [formula](Formula/dotfiles.rb) lives in this repository. Register it as
 `voidmatcha/setup` with the explicit URL in the [installation guide](README.md).
 If Homebrew requests trust, review the formula, then run
 `brew trust --formula voidmatcha/setup/dotfiles` and retry the install.
-
-To migrate an old `voidmatcha/tap` installation, replace only the launcher.
-Your linked checkout stays in place.
-
-```sh
-brew tap voidmatcha/setup https://github.com/voidmatcha/dotfiles
-brew uninstall voidmatcha/tap/dotfiles
-brew untap voidmatcha/tap
-brew install dotfiles
-dotfiles-setup --help
-```
 
 For an existing setup, run `./update.sh --check` in `~/dotfiles` before applying
 updates. A new install checks out the pinned commit on a local `main` branch
@@ -572,7 +528,6 @@ See [`company/README.md`](company/README.md) for overlay maintenance.
 [pyenv]: https://github.com/pyenv/pyenv
 [Python]: https://www.python.org/
 [rdt-cli]: https://github.com/jackwener/rdt-cli
-[RTK]: https://www.rtk-ai.app/
 [SDKMAN!]: https://sdkman.io/
 [Claude Code LSP]: https://code.claude.com/docs/en/plugins/code-intelligence
 [Tokscale]: https://tokscale.ai/u/voidmatcha

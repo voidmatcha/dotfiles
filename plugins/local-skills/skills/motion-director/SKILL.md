@@ -7,13 +7,25 @@ description: Design, render and critique original motion graphics, kinetic typog
 
 Start with the one change a viewer should remember. Infer a sensible duration, aspect, language and sound policy from the brief. Preserve requested media, engine and deliverables. Use original or cleared assets. Prefer silent drafts.
 
+## Spoken audio
+
+For narration or dialogue, default to Gemini 3.8 Flash TTS with [the local runner](scripts/gemini-tts.py). Respect silent briefs and explicit voice choices. Send only cleared scripts to the hosted API. Use the personal Bitwarden binding in a personal Git context. Never include keys in prompts, files or logs.
+
+Run `gemini-tts take.wav "First line" "Reply"` or use the bundled Python script directly. Lines alternate Fola and Rami. For direction, pipe a JSON array on stdin with no line arguments, for example `[{"speaker":"A","text":"So what did this company do before?","style":"new hire, asking carefully"},{"speaker":"B","text":"Nobody has handed that over yet.","style":"deadpan"}]`. Each turn can override voice consistently per speaker.
+
+Generate a two-person exchange together. For new work, time cuts to the performance. For locked motion, adjust pauses before retiming speech. Check pronunciation, speaker changes, gaps and sync. Keep the original take. If Gemini is unavailable, label any offline Supertonic draft explicitly.
+
+## Choose the story
+
+For product videos and shorts, select a [story mode](references/story.md) before styling. Use Product Demo, Problem Reveal, Cinematic Showcase, Absurd Comedy or Meta Reveal. Keep the proof distinct from fictional staging.
+
 ## Choose the workflow
 
 Default new code-driven product films to React and Remotion with the [production and scene QA workflow](references/remotion.md). Respect a requested engine or existing project. Keep the storyboard and motion ideas from the selected treatment, translating them to frame-driven React components. Retain the HTML workflow for existing canvas cuts and explicit HTML requests.
 
 Choose the treatment from the story. For a Barty-Bart request without a named style, use the brief to select one.
 
-- [Default](../explainer-default/SKILL.md) for a 45–90s product walkthrough with quiet UI close-ups.
+- [Default](references/explainer-default/guide.md) for a 45–90s product walkthrough with quiet UI close-ups.
 - [Engaging](../explainer-engaging/SKILL.md) for a 10–30s continuous take following one object.
 - [High energy](../explainer-high-energy/SKILL.md) for a 12–20s beat-locked teaser with kinetic type.
 
@@ -25,7 +37,7 @@ When the film includes product UI, use the installed impeccable skill when avail
 
 Pick one time source and one exporter per film. Treat the Barty-Bart skills as alternative treatments. Load only the tool references needed by the shot. A request for a launch film alone does not require a 3D scene.
 
-- For staged tweens read [GSAP core](../gsap-core/SKILL.md) and [timelines](../gsap-timeline/SKILL.md). Keep the timeline paused for offline capture.
+- For staged tweens read [GSAP core](references/gsap-core/guide.md) and [timelines](references/gsap-timeline/guide.md). Keep the timeline paused for offline capture.
 - For depth, camera moves or material lighting read [Three.js fundamentals](../threejs-fundamentals/SKILL.md). Add [Three.js animation](../threejs-animation/SKILL.md) for clips or rigs. Keep animation loops for interactive playback only.
 - For Remotion use @remotion/gsap useGsapTimeline only for supported DOM and SVG tweens. Avoid callback state, plugin-driven scrolling and plain object targets in that hook. Use the composition frame and fps for numeric state, with the installed Remotion 3D guidance for ThreeCanvas. Prefer frame-derived props. For existing HyperFrames projects use its seek adapters. Let the host render and export. Never start a second renderer on the same canvas.
 - For standalone HTML use the project's absolute seek time in seconds. When combining GSAP and Three.js, bundle [seek-scene.mjs](scripts/seek-scene.mjs) with the project. Assign its returned function to window.draw or window.seek as required by the chosen renderer. Supply a paused GSAP timeline, optional Three.js mixers, a renderer, scene and camera. Set up assets and lights once before capture.

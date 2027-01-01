@@ -69,7 +69,7 @@ CONFIG_SEED = """# llmwiki 설정. 스펙 5.4 참조.
 #   볼트                     GEN 마커 밖에 직접 쓴 글, tasks/ 의 태스크 페이지
 # GEN 영역은 events 에서 다시 만들어지지만 나머지는 볼트에만 있다.
 
-# 볼트(생성된 페이지)가 놓일 곳. 비우면 ~/Projects/llmwiki (없고 ~/Documents/llmwiki 만 있으면 그곳).
+# 볼트(생성된 페이지)가 놓일 곳. 비우면 ~/Projects/llmwiki.
 # 여기서 정해야 CLI, 훅, launchd 가 같은 답을 본다 - 셸 환경변수로 바꾸면
 # 훅과 야간 작업이 그것을 보지 못해 볼트가 둘로 갈라진다.
 vault = ""
@@ -106,6 +106,7 @@ _아직 compile 되지 않음_
 def init(vault: Path, home: Path, force: bool = False) -> dict:
     if vault.exists() and any(vault.iterdir()) and not force:
         raise FileExistsError(f"{vault} 가 비어 있지 않다. --force 로 덮어쓸 수 있다")
+    vault.mkdir(mode=0o700, parents=True, exist_ok=True)
     for folder in ("tasks", "projects", "bases", "raw", "library"):
         (vault / folder).mkdir(parents=True, exist_ok=True)
     created = []
@@ -120,7 +121,7 @@ def init(vault: Path, home: Path, force: bool = False) -> dict:
             continue
         vaultio.write_atomic(target, text)
         created.append(rel)
-    home.mkdir(parents=True, exist_ok=True)
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not (home / "config.toml").exists():
         vaultio.write_atomic(home / "config.toml", CONFIG_SEED)
         created.append("config.toml")

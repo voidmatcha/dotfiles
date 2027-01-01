@@ -1,0 +1,4 @@
+interface:
+  display_name: "Bet Your Life"
+  short_description: "Challenge a recommendation before acting on it"
+  default_prompt: "Use $bet-your-life to reassess my options and tell me which recommendations still hold and why."

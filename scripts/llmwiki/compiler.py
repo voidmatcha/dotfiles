@@ -32,10 +32,6 @@ markers, vaultio = _load("markers"), _load("vaultio")
 OPEN_STATUSES = ("doing", "queued", "blocked", "review")
 SKELETON = "## 지금 상태\n\n## 실패한 시도 (다시 하지 말 것)\n\n## 결정과 근거\n"
 
-# Re-exported from config, which owns project identity now. Kept under this name
-# because library.py and the tests reach for compiler.safe_slug.
-safe_slug = config.safe_slug
-
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -119,7 +115,7 @@ def _check_vault_identity(home: Path, vault: Path) -> tuple[str | None, bool, st
     # The vault-side stamp. Catches a vault moved or copied wholesale.
     stamp = vault / STAMP
     if not stamp.exists():
-        vault.mkdir(parents=True, exist_ok=True)
+        vault.mkdir(mode=0o700, parents=True, exist_ok=True)
         vaultio.write_atomic(stamp, here + "\n")
     else:
         was = stamp.read_text(encoding="utf-8").strip()
@@ -144,7 +140,7 @@ def run(home: Path, vault: Path, cfg) -> dict:
         # Losing where it came from makes it unrecoverable. To pull it out with
         # a mapping, the original name has to be visible on the page.
         origin = raw if slug == config.UNFILED and raw != config.UNFILED else None
-        resolved.append({**event, "project": safe_slug(slug), "origin": origin})
+        resolved.append({**event, "project": config.safe_slug(slug), "origin": origin})
 
     rows = merge.by_session_project(resolved)
     binds = bindings_view(home)
@@ -161,12 +157,9 @@ def run(home: Path, vault: Path, cfg) -> dict:
         meta, _body = vaultio.read_page(page)
         if not meta.get("id"):
             continue
-        # Normalize on read. Task pages written before project identity was
-        # canonicalized still carry the raw --project string, and counting those
-        # under their own spelling keys open_tasks to a name no project page has
-        # - so the page that does exist reports open_tasks: 0 forever.
-        raw_project = str(meta.get("project", ""))
-        meta = {**meta, "project": cfg.project_id(raw_project) if raw_project else ""}
+        # Respect the current blocklist without rewriting stored project IDs.
+        project = str(meta.get("project", ""))
+        meta = {**meta, "project": cfg.resolve_project(project) if project else ""}
         task_meta[str(meta["id"])] = meta
         if meta.get("status") in OPEN_STATUSES:
             key = str(meta["project"])
@@ -266,10 +259,6 @@ def run(home: Path, vault: Path, cfg) -> dict:
         task_count += 1
         task_rows = sorted(by_task.get(task_id, []), key=lambda r: r["at"])
         owned = {
-            # Migration, not just a read fix: compile rewrites the page anyway,
-            # so it is the one place that can retire a raw project value for
-            # good. Idempotent afterwards, so the next run sees no change.
-            "project": task_meta[task_id].get("project", meta.get("project", "")),
             "last_active": task_rows[-1]["at"][:10] if task_rows else "",
             "last_harness": task_rows[-1].get("harness", "") if task_rows else "",
             "session_count": len(task_rows),

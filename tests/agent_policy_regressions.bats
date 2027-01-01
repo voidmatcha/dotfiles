@@ -68,7 +68,7 @@ assert len(shared.splitlines()) <= 60
 assert "Fable" not in shared
 assert "Ultra" not in shared
 assert len(codex.splitlines()) <= 48
-assert "Ultra is opt-in" in codex
+assert "Ultra" not in codex
 assert "Fable" not in codex
 assert "agent metadata" in codex
 assert "style-reviewer" not in codex
@@ -108,26 +108,6 @@ assert "alwaysThinkingEnabled" not in settings
 PY
 }
 
-@test "RTK hook keeps search compression but bypasses zero-value read rewrites" {
-  python3 - "$REPO_ROOT" <<'PY'
-import sys
-import tomllib
-from pathlib import Path
-
-root = Path(sys.argv[1])
-config = tomllib.loads((root / "configs/rtk-config.toml").read_text())
-excluded = set(config["hooks"]["exclude_commands"])
-
-assert {"cat", "head", "tail", "curl", "playwright"} <= excluded
-assert {"grep", "rg"}.isdisjoint(excluded)
-
-guide = (root / "configs/RTK.md").read_text()
-assert "directional estimate" in guide
-assert "rtk read -l aggressive" in guide
-assert "cat/head/tail" in guide
-PY
-}
-
 @test "Claude subagents leave models unpinned and retain role-specific effort" {
   python3 - "$REPO_ROOT" <<'PY'
 import sys
@@ -155,9 +135,6 @@ PY
   run grep -Fq 'graphify install --platform' "$dev"
   [ "$status" -ne 0 ]
   run grep -Fq 'pip install --user graphifyy' "$dev"
-  [ "$status" -ne 0 ]
-  grep -Fq 'rtk init --global --hook-only' "$dev"
-  run grep -Fq 'rtk init --global;' "$dev"
   [ "$status" -ne 0 ]
   # The external installer owns its policy, hook probe and staging environment.
   run grep -Ei 'ui[_-]clone|UI_CLONE_SKIP_HOOK_PROBE' "$REPO_ROOT/scripts/claude.sh"
@@ -201,4 +178,21 @@ PY
   grep -Fq 'notifyOnCompletion' "$rules"
   grep -Fq 'after reset' "$rules"
   ! grep -Fq 'always launch a new thread' "$rules"
+}
+
+@test "shared guidance routes installed skills without enabling deployment or token actions" {
+  python3 - "$REPO_ROOT/configs" <<'PYTEST'
+import json
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+rules = (root / "AGENTS.md").read_text()
+overrides = json.loads((root / "claude-settings.json").read_text())["skillOverrides"]
+for name in ("vercel-react-best-practices", "vercel-composition-patterns", "web-design-guidelines", "obsidian-markdown"):
+    assert f"`{name}`" in rules and name not in overrides, name
+for name in ("deploy-to-vercel", "vercel-cli-with-tokens"):
+    assert overrides[name] == "user-invocable-only", name
+assert "through `llmwiki-curate`" in rules
+PYTEST
 }

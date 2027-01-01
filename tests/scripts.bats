@@ -286,8 +286,6 @@ SH
 
 @test "shared references point to compact AGENTS and README" {
   grep -q "README.md" "$REPO_ROOT/scripts/dev.sh"
-  grep -q "README.md" "$REPO_ROOT/configs/RTK.md"
-  ! grep -q 'Refer to CLAUDE.md for full command reference' "$REPO_ROOT/configs/RTK.md"
   ! grep -q 'configs/AGENTS.md for the one-liners' "$REPO_ROOT/scripts/dev.sh"
 }
 
@@ -452,13 +450,8 @@ SH
 @test "zshrc agent entrypoint keeps Claude's own system prompt" {
   zshrc="$REPO_ROOT/configs/.zshrc"
 
-  # claude(): auth-profile routing to the resolved binary (with a direct
-  # fallback when dotfiles-auth is unavailable). Replacing Claude Code's system
-  # prompt (the old serena override) dropped its environment block.
-  ! grep -q 'serena' "$zshrc"
-  ! grep -q -- '--system-prompt' "$zshrc"
-  grep -q 'claude_bin="$(whence -p claude)"' "$zshrc"
-  grep -q 'dotfiles-auth run auto -- "$claude_bin" "$@"' "$zshrc"
+  run grep -E -- '--system-prompt|^  (claude|codex)\(\)' "$zshrc"
+  [ "$status" -eq 1 ]
 
   # No proxy wrapper entrypoints remain on the agent launch path.
   ! grep -q 'claudeh' "$zshrc"
@@ -510,10 +503,8 @@ JSON
 import json, sys
 data = json.load(sys.stdin)
 assert data["recommendation"]["action"] == "continue", data
-stored = [s for s in data["signals"] if s["name"] == "stored_idle"][0]
-assert stored["severity"] == "info", stored
-stored_turns = [s for s in data["signals"] if s["name"] == "stored_turns"][0]
-assert stored_turns["severity"] == "info", stored_turns
+assert data["recommendation"]["confidence"] == "low", data
+assert all(s["status"] == "unknown" for s in data["signals"]), data
 '
 }
 
@@ -931,14 +922,14 @@ SH
   grep -qxF '.ui-re-continuation/' "$REPO_ROOT/.gitignore"
 }
 
-@test "install routes social browser sessions through dotfiles-auth" {
+@test "install keeps social browser sessions native" {
   run grep -F 'command -v bird' "$REPO_ROOT/install.sh"
   [ "$status" -eq 1 ]
 
   run grep -F 'bird login' "$REPO_ROOT/install.sh"
   [ "$status" -eq 1 ]
 
-  grep -q 'dotfiles-auth setup social' "$REPO_ROOT/install.sh"
+  grep -q 'rdt login' "$REPO_ROOT/install.sh"
   grep -q '.config/rdt-cli/credential.json' "$REPO_ROOT/scripts/dev.sh"
 
   run grep -F '.config/rdt-cli/cookies.json' "$REPO_ROOT/install.sh"
@@ -1204,7 +1195,7 @@ assert any('local code-server link' in prompt for prompt in codex['interface']['
 assert codex_market['name'] == 'dotfiles-local'
 assert codex_market['plugins'][0]['name'] == 'local-skills'
 assert codex_market['plugins'][0]['source'] == {'source': 'local', 'path': './plugins/local-skills'}
-for skill in ['dotfiles-sync', 'agent-usage-audit', 'agent-reach', 'worktree-open', 'source-provenance']:
+for skill in ['dotfiles-sync', 'agent-usage-audit', 'agent-reach', 'worktree-open']:
     assert (root / 'plugins/local-skills/skills' / skill / 'SKILL.md').exists(), skill
 assert not (root / 'plugins/local-skills/skills/cmux-handoff-runner/SKILL.md').exists()
 assert not (root / 'plugins/local-skills/skills/handover').exists()
@@ -1434,161 +1425,14 @@ assert settings["enabledPlugins"] == {
 
 script = (root / "scripts/claude.sh").read_text()
 plugins = re.search(r"PLUGINS=\((.*?)\n\)", script, re.S).group(1)
-for plugin in (
-    "security-guidance@claude-plugins-official",
-    "pyright-lsp@claude-plugins-official",
-    "typescript-lsp@claude-plugins-official",
-    "jdtls-lsp@claude-plugins-official",
-):
-    assert plugin in plugins
-for retired in (
-    "superpowers@claude-plugins-official",
-    "review-loop@hamel-review",
-    "comprehensive-review@claude-code-workflows",
-    "session-wrap",
-):
-    assert retired not in plugins
-
-retired_plugins = re.search(r"RETIRED_PLUGINS=\((.*?)\n\)", script, re.S).group(1)
-assert "codex@openai-codex" in retired_plugins
-assert "claude-hud@claude-hud" not in retired_plugins
-assert "claude-hud@claude-hud" not in plugins
-source_plugins = re.search(r"RETIRED_SOURCE_PLUGINS=\((.*?)\n\)", script, re.S).group(1)
-assert "claude-hud@claude-hud|claude-hud|jarrodwatts/claude-hud" in source_plugins
-retired_marketplaces = re.search(r"RETIRED_MARKETPLACES=\((.*?)\n\)", script, re.S).group(1)
-assert "openai-codex" in retired_marketplaces
-# A company marketplace can reuse the name, so it is never retired by name.
-assert '"claude-hud"' not in retired_marketplaces
+expected = set(settings["enabledPlugins"]) - {"local-skills@dotfiles-local"}
+assert set(re.findall(r'^  "([^"]+)"', plugins, re.M)) == expected
 PY
   grep -q 'claude plugin list' "$REPO_ROOT/scripts/claude.sh"
   grep -q 'scripts/skills.sh" claude' "$REPO_ROOT/scripts/claude.sh"
   grep -q 'local-skills@dotfiles-local' "$REPO_ROOT/REFERENCE.md"
   grep -Fq 'does not install or update `e2e-skills` or `ui-clone-skills`' "$REPO_ROOT/REFERENCE.md"
   grep -Fq 'any(.plugins[$p][]?; .scope == "user")' "$REPO_ROOT/scripts/claude.sh"
-}
-
-_run_source_plugin_retirement() {
-  local home="$1" bin="$2" log="$3"
-  local runner="$BATS_TEST_TMPDIR/run-source-plugin-retirement-$RANDOM.sh"
-  {
-    printf 'source %q\n' "$REPO_ROOT/scripts/lib/common.sh"
-    sed -n '/^INSTALLED_PLUGIN_FILTER=/,/^MARKETPLACE_SOURCE_FILTER=/p' "$REPO_ROOT/scripts/claude.sh"
-    sed -n '/^retire_source_plugin() {/,/^}/p' "$REPO_ROOT/scripts/claude.sh"
-    printf '%s\n' 'KNOWN_MARKETPLACES_JSON="$HOME/.claude/plugins/known_marketplaces.json"'
-    printf '%s\n' 'INSTALLED_PLUGINS_JSON="$HOME/.claude/plugins/installed_plugins.json"'
-    printf '%s\n' 'retire_source_plugin "claude-hud@claude-hud" "claude-hud" "jarrodwatts/claude-hud"'
-  } > "$runner"
-  HOME="$home" PATH="$bin:/usr/bin:/bin" CLAUDE_PLUGIN_LOG="$log" \
-    DRY_RUN=false bash "$runner"
-}
-
-@test "Claude retires only the public claude-hud source" {
-  local bin="$BATS_TEST_TMPDIR/source-plugin-bin"
-  mkdir -p "$bin"
-  cat > "$bin/claude" <<'SH'
-#!/bin/sh
-printf '%s\n' "$*" >> "$CLAUDE_PLUGIN_LOG"
-SH
-  chmod +x "$bin/claude"
-  ln -s "$(command -v jq)" "$bin/jq"
-
-  local source home log
-  for source in "jarrodwatts/claude-hud" "company/claude-hud"; do
-    home="$BATS_TEST_TMPDIR/source-plugin-${source%%/*}"
-    log="$BATS_TEST_TMPDIR/source-plugin-${source%%/*}.log"
-    mkdir -p "$home/.claude/plugins"
-    printf '{"claude-hud":{"source":{"repo":"%s"}}}\n' "$source" \
-      > "$home/.claude/plugins/known_marketplaces.json"
-    printf '{"plugins":{"claude-hud@claude-hud":[{"scope":"user"}]}}\n' \
-      > "$home/.claude/plugins/installed_plugins.json"
-
-    run _run_source_plugin_retirement "$home" "$bin" "$log"
-    [ "$status" -eq 0 ]
-    if [ "$source" = "jarrodwatts/claude-hud" ]; then
-      [ "$(cat "$log")" = $'plugin uninstall --scope user --yes claude-hud@claude-hud\nplugin marketplace remove claude-hud' ]
-    else
-      [ ! -e "$log" ]
-      [[ "$output" == *"Preserving claude-hud@claude-hud"* ]]
-    fi
-  done
-}
-
-@test "Claude setup prunes retired global skill packages" {
-  script="$REPO_ROOT/scripts/claude.sh"
-  grep -Fq 'RETIRED_GLOBAL_SKILLS=(' "$script"
-  for skill in humanizer humanize humanize-korean humanize-redo \
-               karpathy-guidelines doc-coauthoring internal-comms \
-               webapp-testing mcp-builder skill-creator graphify; do
-    grep -Fq "\"$skill\"" "$script"
-  done
-  run grep -Eq '^  "(blader/humanizer|epoko77-ai/im-not-ai|forrestchang/andrej-karpathy-skills|anthropics/skills)' "$script"
-  [ "$status" -ne 0 ]
-}
-
-_run_retired_mcp_cleanup() {
-  local home="$1" bin="$2" log="$3"
-  local runner="$BATS_TEST_TMPDIR/run-retired-mcp-cleanup-$RANDOM.sh"
-  {
-    printf 'source %q\n' "$REPO_ROOT/scripts/lib/common.sh"
-    sed -n '/^RETIRED_USER_MCPS=(/,/^)/p' "$REPO_ROOT/scripts/claude.sh"
-    sed -n '/^prune_retired_user_mcps() {/,/^}/p' "$REPO_ROOT/scripts/claude.sh"
-    printf '%s\n' 'prune_retired_user_mcps'
-  } > "$runner"
-  HOME="$home" PATH="$bin:$PATH" CLAUDE_MCP_LOG="$log" \
-    DRY_RUN=false bash "$runner"
-}
-
-@test "Claude setup removes only retired user-scope MCP registrations" {
-  local home="$TMPDIR_TEST/retired-mcp-home"
-  local bin="$TMPDIR_TEST/retired-mcp-bin"
-  local log="$TMPDIR_TEST/retired-mcp.log"
-  mkdir -p "$home" "$bin"
-  cat > "$home/.claude.json" <<'JSON'
-{
-  "mcpServers": {
-    "chrome-devtools": {"command": "npx", "args": ["chrome-devtools-mcp@latest"]},
-    "linkedin": {"command": "npx", "args": ["linkedin-mcp"]},
-    "figma-developer-mcp": {},
-    "zeplin": {},
-    "exa": {},
-    "context7": {},
-    "keep-me": {"command": "uvx", "args": ["keep-me"]}
-  }
-}
-JSON
-  cat > "$bin/claude" <<'SH'
-#!/bin/bash
-set -euo pipefail
-printf '%s\n' "$*" >> "$CLAUDE_MCP_LOG"
-[ "$1" = "mcp" ] && [ "$2" = "remove" ] && [ "$3" = "--scope" ] && [ "$4" = "user" ]
-python3 - "$HOME/.claude.json" "$5" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-path = Path(sys.argv[1])
-data = json.loads(path.read_text())
-data.get("mcpServers", {}).pop(sys.argv[2], None)
-path.write_text(json.dumps(data) + "\n")
-PY
-SH
-  chmod +x "$bin/claude"
-
-  run _run_retired_mcp_cleanup "$home" "$bin" "$log"
-
-  [ "$status" -eq 0 ]
-  [ "$(cat "$log")" = $'mcp remove --scope user chrome-devtools\nmcp remove --scope user linkedin\nmcp remove --scope user figma-developer-mcp\nmcp remove --scope user zeplin' ]
-  python3 - "$home/.claude.json" <<'PY'
-import json
-import sys
-
-servers = json.load(open(sys.argv[1]))["mcpServers"]
-assert "chrome-devtools" not in servers
-assert "linkedin" not in servers
-assert set(servers) == {"keep-me", "context7", "exa"}
-PY
-  grep -Fq 'chrome-devtools' "$REPO_ROOT/REFERENCE.md"
-  grep -Fq 'retired user-scope MCP' "$REPO_ROOT/REFERENCE.md"
 }
 
 @test "retired design and Atlassian MCPs stay out of shared settings" {
@@ -1618,7 +1462,7 @@ PY
   home="$TMPDIR_TEST/claude-home"
   dotfiles="$TMPDIR_TEST/claude-dotfiles"
   bin="$TMPDIR_TEST/bin"
-  mkdir -p "$home/.claude/plugins/session-wrap" "$dotfiles/configs" "$bin"
+  mkdir -p "$home/.claude" "$dotfiles/configs" "$bin"
   cat > "$dotfiles/configs/claude-settings.json" <<'JSON'
 {
   "extraKnownMarketplaces": {
@@ -1710,17 +1554,10 @@ commands = []
 for event in cfg['hooks']['PreToolUse']:
     for hook in event['hooks']:
         commands.append(hook['command'])
-assert 'rtk hook claude' in commands
-assert '~/.claude/hooks/pretool-guard.sh' in commands
+assert commands == ['~/.claude/hooks/pretool-guard.sh']
 expected_statusline = 'bash -lc \\'exec "' + chr(36) + 'HOME/.local/bin/claude-statusline"\\''
 assert cfg['statusLine']['command'] == expected_statusline
 assert cfg['statusLine']['refreshInterval'] == 5
-
-post_tool_commands = []
-for event in cfg['hooks']['PostToolUse']:
-    for hook in event['hooks']:
-        post_tool_commands.append(hook['command'])
-assert '~/.claude/hooks/skill-md-edit-warn.sh' in post_tool_commands
 
 session_commands = []
 for event in cfg['hooks']['SessionStart']:
@@ -1765,8 +1602,6 @@ PY
 @test "install links Claude pretool guard hook" {
   grep -q 'configs/hooks/pretool-guard.sh' "$REPO_ROOT/install.sh"
   grep -q '\$HOME/.claude/hooks/pretool-guard.sh' "$REPO_ROOT/install.sh"
-  grep -q 'configs/hooks/skill-md-edit-warn.sh' "$REPO_ROOT/install.sh"
-  grep -q '\$HOME/.claude/hooks/skill-md-edit-warn.sh' "$REPO_ROOT/install.sh"
   grep -q 'configs/hooks/work-scope-guard.sh' "$REPO_ROOT/install.sh"
   grep -q '\$HOME/.claude/hooks/work-scope-guard.sh' "$REPO_ROOT/install.sh"
 }
@@ -2098,7 +1933,6 @@ PY
   grep -q 'These tripwires are not a security boundary' "$REPO_ROOT/REFERENCE.md"
   grep -Fq 'hook for Bash in Claude (settings) and Codex' "$REPO_ROOT/REFERENCE.md"
   grep -q 'pretool-guard' "$REPO_ROOT/REFERENCE.md"
-  grep -q 'skill-md-edit-warn' "$REPO_ROOT/REFERENCE.md"
   grep -q 'permissions.deny' "$REPO_ROOT/REFERENCE.md"
   grep -q 'MCP governance' "$REPO_ROOT/REFERENCE.md"
   ! grep -q 'op run --env-file .env -- <command>' "$REPO_ROOT/REFERENCE.md"
@@ -2153,7 +1987,7 @@ JSON
 }
 
 @test "AGENTS.md stays compact while detailed routing lives in the reference" {
-  grep -q '<10 enabled' "$REPO_ROOT/configs/AGENTS.md"
+  grep -q 'Disable unused MCP servers per project' "$REPO_ROOT/configs/AGENTS.md"
   grep -q "dotfiles repo's" "$REPO_ROOT/configs/AGENTS.md"
   grep -q 'Tool routing' "$REPO_ROOT/REFERENCE.md"
   grep -q 'Jina Reader' "$REPO_ROOT/REFERENCE.md"
@@ -2316,10 +2150,6 @@ PY
   home="$TMPDIR_TEST/claude-redact-home"
   bin="$TMPDIR_TEST/claude-redact-bin"
   mkdir -p "$home" "$bin"
-  cat > "$home/.dev.secrets.env" <<'EOF'
-FIGMA_API_KEY=FIGMA_SECRET_SHOULD_NOT_PRINT
-EXA_API_KEY=EXA_SECRET_SHOULD_NOT_PRINT
-EOF
   cat > "$bin/claude" <<'SH'
 #!/bin/sh
 [ "$1" = "--version" ] && { echo "claude-test"; exit 0; }
@@ -2327,7 +2157,7 @@ exit 0
 SH
   chmod +x "$bin/claude"
 
-  run env HOME="$home" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=true PATH="$bin:$PATH" bash "$REPO_ROOT/scripts/claude.sh"
+  run env FIGMA_API_KEY=FIGMA_SECRET_SHOULD_NOT_PRINT EXA_API_KEY=EXA_SECRET_SHOULD_NOT_PRINT HOME="$home" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=true PATH="$bin:$PATH" bash "$REPO_ROOT/scripts/claude.sh"
 
   [ "$status" -eq 0 ]
   [[ "$output" == *"exa"* ]]
@@ -2413,35 +2243,10 @@ PY
   [ "$status" -eq 1 ]
 }
 
-@test "rtk safety report counts fallback bypass and rerun candidates" {
-  events="$TMPDIR_TEST/rtk-events.jsonl"
-  cat > "$events" <<'JSONL'
-{"ts":"2026-06-19T10:00:00+00:00","status":"compressed","command_family":"git diff","command_hash":"sha256:cmd1","cwd_hash":"sha256:cwd1","raw_tokens":1000,"delivered_tokens":50,"saved_tokens":950}
-{"ts":"2026-06-19T10:05:00+00:00","status":"compressed","command_family":"git diff","command_hash":"sha256:cmd1","cwd_hash":"sha256:cwd1","raw_tokens":900,"delivered_tokens":90,"saved_tokens":810}
-{"ts":"2026-06-19T10:10:00+00:00","status":"fallback","command_family":"pytest","command_hash":"sha256:cmd2","cwd_hash":"sha256:cwd1","raw_tokens":300,"delivered_tokens":300,"saved_tokens":0}
-{"ts":"2026-06-19T10:11:00+00:00","status":"bypass","command_family":"rtk proxy","command_hash":"sha256:cmd3","cwd_hash":"sha256:cwd1","raw_tokens":200,"delivered_tokens":200,"saved_tokens":0}
-JSONL
-
-  run env -u LC_ALL -u LC_CTYPE python3 "$REPO_ROOT/scripts/rtk_safety_report.py" \
-    --events "$events" --since '2026-01-01T00:00:00+00:00' --no-rtk-gain
-
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"Events loaded | 4"* ]]
-  [[ "$output" == *"Fallback | 1"* ]]
-  [[ "$output" == *"Explicit bypass | 1"* ]]
-  [[ "$output" == *"Repeat-after-compression candidates | 1"* ]]
-  [[ "$output" == *"RTK gain is a tool-output compression metric"* ]]
-}
-
 @test "agent usage session-report separates exact counters from estimated tool pressure" {
-  rtk_events="$TMPDIR_TEST/session-rtk-events.jsonl"
   claude_dir="$TMPDIR_TEST/claude/projects/demo"
   codex_dir="$TMPDIR_TEST/codex/sessions/demo"
   mkdir -p "$claude_dir" "$codex_dir"
-
-  cat > "$rtk_events" <<'JSONL'
-{"ts":"2026-06-19T10:00:00+00:00","status":"compressed","command_family":"git diff","command_hash":"sha256:cmd1","cwd_hash":"sha256:cwd1","raw_tokens":1000,"delivered_tokens":100,"saved_tokens":900}
-JSONL
 
   cat > "$claude_dir/session.jsonl" <<'JSONL'
 {"timestamp":"2026-06-19T10:01:00+00:00","message":{"usage":{"input_tokens":10,"cache_read_input_tokens":20,"cache_creation_input_tokens":0,"output_tokens":5}}}
@@ -2456,19 +2261,17 @@ JSONL
 
   run env -u LC_ALL -u LC_CTYPE python3 "$REPO_ROOT/scripts/agent_usage_audit.py" session-report \
     --since '2026-01-01T00:00:00+00:00' \
-    --rtk-events "$rtk_events" \
     --claude-dir "$claude_dir" \
     --antigravity-dir "$TMPDIR_TEST/empty-antigravity" \
     --codex-dir "$codex_dir" \
     --format markdown
 
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Bash / RTK"* ]]
   [[ "$output" == *"Claude usage"* ]]
   [[ "$output" == *"Codex usage"* ]]
   [[ "$output" == *"MCP: codegraph"* ]]
   [[ "$output" == *"Browser / Chrome DevTools"* ]]
-  [[ "$output" == *"Exact tokens from provider/log counters: \`385\`"* ]]
+  [[ "$output" == *"Exact tokens from provider/log counters: \`285\`"* ]]
   [[ "$output" == *"Estimated tool-result pressure"* ]]
   [[ "$output" == *"does not assign exact total spend"* ]]
 }
@@ -2509,14 +2312,9 @@ JSONL
 }
 
 @test "agent usage session-report emits structured JSON" {
-  rtk_events="$TMPDIR_TEST/session-json-rtk-events.jsonl"
   claude_dir="$TMPDIR_TEST/json-claude/projects/demo"
   codex_dir="$TMPDIR_TEST/json-codex/sessions/demo"
   mkdir -p "$claude_dir" "$codex_dir"
-
-  cat > "$rtk_events" <<'JSONL'
-{"ts":"2026-06-19T10:00:00+00:00","status":"compressed","command_family":"git diff","command_hash":"sha256:cmd1","cwd_hash":"sha256:cwd1","raw_tokens":1000,"delivered_tokens":100,"saved_tokens":900}
-JSONL
 
   cat > "$claude_dir/session.jsonl" <<'JSONL'
 {"timestamp":"2026-06-19T10:01:00+00:00","message":{"usage":{"input_tokens":10,"cache_read_input_tokens":20,"cache_creation_input_tokens":0,"output_tokens":5}}}
@@ -2524,7 +2322,6 @@ JSONL
 
   run env -u LC_ALL -u LC_CTYPE python3 "$REPO_ROOT/scripts/agent_usage_audit.py" session-report \
     --since '2026-01-01T00:00:00+00:00' \
-    --rtk-events "$rtk_events" \
     --claude-dir "$claude_dir" \
     --antigravity-dir "$TMPDIR_TEST/empty-antigravity" \
     --codex-dir "$codex_dir" \
@@ -2534,51 +2331,11 @@ JSONL
   printf '%s' "$output" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert isinstance(d["sources"], list); assert "totals" in d; assert "since" in d; assert "notes" in d'
 }
 
-@test "rtk safety report emits structured JSON" {
-  events="$TMPDIR_TEST/rtk-json-events.jsonl"
-  cat > "$events" <<'JSONL'
-{"ts":"2026-06-19T10:00:00+00:00","status":"compressed","command_family":"git diff","command_hash":"sha256:cmd1","cwd_hash":"sha256:cwd1","raw_tokens":1000,"delivered_tokens":50,"saved_tokens":950}
-JSONL
-
-  run env -u LC_ALL -u LC_CTYPE python3 "$REPO_ROOT/scripts/rtk_safety_report.py" \
-    --events "$events" --since '2026-01-01T00:00:00+00:00' --no-rtk-gain --format json
-
-  [ "$status" -eq 0 ]
-  printf '%s' "$output" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert "events" in d; assert "total" in d["events"]; assert "since" in d; assert "notes" in d'
-}
-
 @test "agent usage audit rejects unknown top-level options" {
   run env -u LC_ALL -u LC_CTYPE python3 "$REPO_ROOT/scripts/agent_usage_audit.py" --format json
 
   [ "$status" -eq 2 ]
   [[ "$output" == *"unrecognized arguments: --format"* ]]
-}
-
-@test "agent usage and RTK safety share default RTK event fallback paths" {
-  home="$TMPDIR_TEST/rtk-shared-default-home"
-  mkdir -p "$home/.local/share/rtk" "$home/claude" "$home/codex"
-  hook_log="$home/.local/share/rtk/hook-audit.log"
-  cat > "$hook_log" <<'JSONL'
-{"ts":"2026-06-19T10:00:00+00:00","status":"compressed","command_family":"git diff","command_hash":"sha256:cmd1","cwd_hash":"sha256:cwd1","raw_tokens":100,"delivered_tokens":25,"saved_tokens":75}
-JSONL
-
-  run env -u LC_ALL -u LC_CTYPE HOME="$home" python3 "$REPO_ROOT/scripts/agent_usage_audit.py" session-report \
-    --since '2026-01-01T00:00:00+00:00' \
-    --claude-dir "$home/claude" \
-    --codex-dir "$home/codex" \
-    --format markdown
-
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"Bash / RTK"* ]]
-  [[ "$output" == *"loaded 1 RTK event(s): $hook_log"* ]]
-
-  run env -u LC_ALL -u LC_CTYPE HOME="$home" python3 "$REPO_ROOT/scripts/rtk_safety_report.py" \
-    --since '2026-01-01T00:00:00+00:00' \
-    --no-rtk-gain
-
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"Events loaded | 1"* ]]
-  [[ "$output" == *"loaded 1 event(s): $hook_log"* ]]
 }
 
 @test "pre-push hook requires verify and gitleaks secret scan" {
@@ -2647,6 +2404,7 @@ SH
 
   [ "$status" -eq 0 ]
   [[ "$output" == *"dotfiles health snapshot"* ]]
+  [[ "$output" == *"Bitwarden CLI missing"* ]]
   [[ "$output" == *"gitleaks:"* ]]
   [[ "$output" == *"summary:"* ]]
 }
@@ -2712,7 +2470,7 @@ _run_agents_compose() {
   run _run_agents_compose "$home"
   [ "$status" -eq 0 ]
   grep -q 'GENERATED by scripts/codex.sh' "$home/.codex/AGENTS.md"
-  grep -q 'AUTONOMY DIRECTIVE' "$home/.codex/AGENTS.md"
+  grep -q 'Codex operating contract' "$home/.codex/AGENTS.md"
   grep -q 'Dotfiles agent contract' "$home/.codex/AGENTS.md"
   grep -q 'llmwiki' "$home/.codex/AGENTS.md"
 }
@@ -2740,6 +2498,17 @@ _run_agents_compose() {
   run grep -c 'hand edit that must not survive' "$home/.codex/AGENTS.md"
   [ "$status" -ne 0 ]
   [ ! -e "$home/.codex/AGENTS.md.backup" ]
+}
+
+@test "codex.sh --agents-only refreshes instructions and nothing else" {
+  local home="$BATS_TEST_TMPDIR/agents-only"
+  mkdir -p "$home"
+
+  run env HOME="$home" CODEX_HOME="$home/.codex" DOTFILES_DIR="$REPO_ROOT" NON_INTERACTIVE=true \
+    PATH="/usr/bin:/bin" bash "$REPO_ROOT/scripts/codex.sh" --agents-only
+  [ "$status" -eq 0 ]
+  grep -q 'GENERATED by scripts/codex.sh' "$home/.codex/AGENTS.md"
+  [ "$(find "$home" -type f)" = "$home/.codex/AGENTS.md" ]
 }
 
 @test "shared commit guidance follows repository history without mandatory trailers" {
@@ -2805,7 +2574,10 @@ _run_agents_compose() {
   [ -n "$PYTHON_TOMLLIB" ] || skip "no python3 with tomllib available"
   local real="$PYTHON_TOMLLIB"
   local home="$BATS_TEST_TMPDIR/wk"
-  mkdir -p "$home"
+  local owner="$BATS_TEST_TMPDIR/workspace"
+  mkdir -p "$home" "$owner"
+  printf '%s\n' "$owner" > "$home/workspace-owner"
+  printf '{}\n' > "$owner/capture.json"
 
   run env HOME="$BATS_TEST_TMPDIR" XDG_STATE_HOME="$BATS_TEST_TMPDIR/state2" \
       DOTFILES_DIR="$REPO_ROOT" LLMWIKI_HOME="$home" \
@@ -2814,8 +2586,9 @@ _run_agents_compose() {
       <<< '{"session_id":"probe","cwd":"/tmp/probe-cand"}'
   [ "$status" -eq 0 ]
 
-  [ -f "$home/cwd.ndjson" ]
-  run cat "$home/cwd.ndjson"
+  [ ! -e "$home/cwd.ndjson" ]
+  [ -f "$owner/cwd.ndjson" ]
+  run cat "$owner/cwd.ndjson"
   [[ "$output" == *"/tmp/probe-cand"* ]]
 }
 
@@ -2972,4 +2745,16 @@ RUBY
   run "$REPO_ROOT/scripts/dotfiles-setup" --help
   [ "$status" -eq 0 ]
   [[ "$output" == *"--dry-run"* ]]
+}
+
+
+@test "context-check diagnoses a large prompt without installing a hook" {
+  script="$REPO_ROOT/plugins/local-skills/skills/context-check/scripts/context_check.py"
+  ! grep -q 'context-check.sh' "$REPO_ROOT/install.sh"
+  [ ! -e "$REPO_ROOT/configs/hooks/context-check.sh" ]
+  run python3 "$script" diagnose --local-only --prompt "$(printf '%020000d' 0)" --json
+  [ "$status" -eq 0 ]
+  printf '%s' "$output" | python3 -c 'import json, sys; assert json.load(sys.stdin)["recommendation"]["action"] == "compact"'
+  run python3 "$script" hook
+  [ "$status" -ne 0 ]
 }

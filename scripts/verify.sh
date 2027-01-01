@@ -69,7 +69,7 @@ info "Python syntax"
 python_cache_dir="$(mktemp -d)"
 while IFS= read -r file; do
   PYTHONPYCACHEPREFIX="$python_cache_dir" python3 -m py_compile "$file"
-done < <(find scripts plugins/local-skills/skills -type f -name '*.py' | sort)
+done < <(find scripts configs/hooks plugins/local-skills/skills -type f -name '*.py' | sort)
 rm -rf "$python_cache_dir"
 
 info "Python unit tests"

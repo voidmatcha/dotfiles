@@ -185,12 +185,7 @@ def normalize(s: str) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    # Same default as llmwiki: ~/Projects/llmwiki, or the old ~/Documents one if only it exists.
-    default_vault = Path.home() / "Projects/llmwiki"
-    legacy_vault = Path.home() / "Documents/llmwiki"
-    if not default_vault.exists() and legacy_vault.is_dir():
-        default_vault = legacy_vault
-    ap.add_argument("--vault", default=str(default_vault))
+    ap.add_argument("--vault", default=str(Path.home() / "Projects/llmwiki"))
     ap.add_argument("--dry-run", action="store_true", help="파일을 쓰지 않고 보고만 한다")
     ap.add_argument("--only", help="slug 부분 일치로 대상 제한")
     args = ap.parse_args()

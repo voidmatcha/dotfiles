@@ -6,14 +6,16 @@ source "$(cd "$(dirname "$0")" && pwd)/lib/common.sh"
 
 usage() {
   cat <<'USAGE'
-Usage: scripts/codex.sh [--dry-run] [--non-interactive]
+Usage: scripts/codex.sh [--dry-run] [--non-interactive] [--agents-only]
 
 Installs/normalizes Codex CLI config and Codex skills.
+--agents-only refreshes the generated AGENTS.md and changes nothing else.
 USAGE
 }
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --agents-only) AGENTS_ONLY=true ;;
     --dry-run)
       DRY_RUN=true
       ;;
@@ -311,6 +313,11 @@ upgrade_codex_standalone() {
   fi
   rm -f "$installer"
 }
+
+if [ "${AGENTS_ONLY:-false}" = true ]; then
+  install_codex_agents_md
+  exit 0
+fi
 
 if ! $DRY_RUN; then
   sanitize_codex_shared_config

@@ -240,48 +240,26 @@ class SlugTest(unittest.TestCase):
             self.assertEqual(pages[0].parent, vault / "projects")
             self.assertNotIn("/", pages[0].stem)
 
-    def test_open_tasks_counts_a_task_stored_under_a_raw_project_name(self) -> None:
-        """A task page left over from before identity was canonicalized still
-        has to be counted, linked, and then repaired.
-
-        open_by_project was keyed off the raw frontmatter string while the
-        project page is named by the slug, so 'My Project' and 'My-Project'
-        never met and the page reported open_tasks: 0 with an empty task list.
-        """
-        with tempfile.TemporaryDirectory() as d:
-            home, vault = Path(d) / "h", Path(d) / "v"
-            seed(home, "My Project", 5)
-            VIO.write_page(vault / "tasks" / "T-0001-legacy.md", {
-                "type": "task", "id": "T-0001", "title": "옛 태스크",
-                "project": "My Project", "status": "doing",
-            }, "본문\n")
-            CP.run(home, vault, CFG.Config())
-            meta, body = VIO.read_page(vault / "projects" / "My-Project.md")
-            self.assertEqual(meta["open_tasks"], 1)
-            self.assertIn("T-0001", body)
-            # compile rewrites the page anyway, so it is where the raw value
-            # gets retired instead of lingering for the next reader to handle.
-            healed, _ = VIO.read_page(vault / "tasks" / "T-0001-legacy.md")
-            self.assertEqual(healed["project"], "My-Project")
-
     def test_blocklisted_task_project_is_counted_under_unfiled(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             home, vault = Path(d) / "h", Path(d) / "v"
             cfg = CFG.Config(blocklist=frozenset({"Documents"}))
             seed(home, "Documents", 5)
-            VIO.write_page(vault / "tasks" / "T-0001-legacy.md", {
+            VIO.write_page(vault / "tasks" / "T-0001-blocked.md", {
                 "type": "task", "id": "T-0001", "title": "옛 태스크",
                 "project": "Documents", "status": "doing",
             }, "본문\n")
             CP.run(home, vault, cfg)
             meta, _ = VIO.read_page(vault / "projects" / "unfiled.md")
             self.assertEqual(meta["open_tasks"], 1)
+            stored, _ = VIO.read_page(vault / "tasks" / "T-0001-blocked.md")
+            self.assertEqual(stored["project"], "Documents")
 
     def test_safe_slug_keeps_korean_and_hyphens(self) -> None:
-        self.assertEqual(CP.safe_slug("ui-skills"), "ui-skills")
-        self.assertEqual(CP.safe_slug("ui-skills/2026-06"), "ui-skills-2026-06")
-        self.assertEqual(CP.safe_slug("한글프로젝트"), "한글프로젝트")
-        self.assertEqual(CP.safe_slug("///"), "unnamed")
+        self.assertEqual(CFG.safe_slug("ui-skills"), "ui-skills")
+        self.assertEqual(CFG.safe_slug("ui-skills/2026-06"), "ui-skills-2026-06")
+        self.assertEqual(CFG.safe_slug("한글프로젝트"), "한글프로젝트")
+        self.assertEqual(CFG.safe_slug("///"), "unnamed")
 
 
 class IdempotenceTest(unittest.TestCase):

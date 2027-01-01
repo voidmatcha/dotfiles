@@ -127,9 +127,9 @@ fi
 if $LOCAL_SKILLS_ONLY; then
   [ "$checkout_refresh_failed" -eq 0 ] || exit 1
   if $APPLY; then
-    exec bash "$DOTFILES_DIR/scripts/skills.sh" --local-only
+    exec bash "$DOTFILES_DIR/scripts/skills.sh"
   fi
-  exec bash "$DOTFILES_DIR/scripts/skills.sh" --local-only --dry-run
+  exec bash "$DOTFILES_DIR/scripts/skills.sh" --dry-run
 fi
 
 # 2) full idempotent setup, with upgrades unless setup-only was requested.

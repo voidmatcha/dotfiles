@@ -23,7 +23,6 @@ def safe_slug(raw: str) -> str:
 
     Lives here rather than in compiler because it is one half of the project
     identity below, and identity has to be shared by every writer and reader.
-    compiler re-exports it for the callers that already import it from there.
     """
     return _UNSAFE_SLUG.sub("-", raw).strip("-") or "unnamed"
 
@@ -72,14 +71,6 @@ def home() -> Path:
 # Not under ~/Documents: macOS privacy (TCC) protects it, and a LaunchAgent that
 # opens it blocks in the kernel until someone answers a consent prompt.
 DEFAULT_VAULT = Path.home() / "Projects/llmwiki"
-LEGACY_VAULT = Path.home() / "Documents/llmwiki"
-
-
-def default_vault() -> Path:
-    """The default, or the pre-move location while that is the only one on disk."""
-    if not DEFAULT_VAULT.exists() and LEGACY_VAULT.is_dir():
-        return LEGACY_VAULT
-    return DEFAULT_VAULT
 
 
 def vault(home_dir: Path | None = None) -> Path:
@@ -103,7 +94,7 @@ def vault(home_dir: Path | None = None) -> Path:
         configured = load(home_dir).vault
         if configured:
             return _anchor(Path(configured).expanduser(), home_dir)
-    return default_vault()
+    return DEFAULT_VAULT
 
 
 def _anchor(path: Path, home_dir: Path | None) -> Path:
@@ -150,22 +141,7 @@ class Config:
         return UNFILED if slug in self.blocklist else slug
 
     def project_id(self, raw: str) -> str:
-        """The single canonical project identity: mapping, blocklist, then slug.
-
-        compile keys project pages off this, and the SessionStart hook derives
-        its injection filter from it - but 'llmwiki new' used to skip it and
-        store the raw --project string, so the two were compared with == while
-        being produced by different code. A directory named 'My Project' became
-        'My-Project' on the page and stayed 'My Project' on the task, and that
-        project got zero task injection forever without ever saying so.
-
-        Applied at every write and again at every read. The read side is not
-        redundant: task pages already in the vault still hold raw values, and
-        normalizing them on the way in is what keeps them from being orphaned.
-
-        Idempotent for the values it produces - a slugged name is not itself a
-        mapping key - which is what makes the double application safe.
-        """
+        """Apply project mapping and the blocklist before creating a slug."""
         return safe_slug(self.resolve_project(raw))
 
 

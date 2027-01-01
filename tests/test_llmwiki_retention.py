@@ -257,25 +257,34 @@ class ArchiveSyncTest(Fixture):
         def usage(_path):
             last[0] = next(sizes, last[0])
             return mock.Mock(free=last[0] * 10**9)
-        with mock.patch.object(retention.shutil, "disk_usage", usage):
+        with mock.patch.dict(os.environ, {"AGENTSVIEW_DATA_DIR": str(self.root)}), \
+             mock.patch.object(retention.shutil, "disk_usage", usage):
             return retention.sync_archive(stub, poll=0.05, **kw)
 
     def test_sync_reports_the_result(self) -> None:
-        self.assertEqual(self.sync('[ "$1" = sync ]'), (True, "up to date"))
+        self.assertEqual(self.sync('[ "$1 $2" = "source sync" ] && [ "$AGENTSVIEW_NO_DAEMON" = 1 ]'), (True, "up to date"))
         self.assertEqual(self.sync("echo broken >&2; exit 3"), (False, "exit 3: broken"))
 
-    def test_sync_waits_for_the_one_a_new_daemon_already_runs(self) -> None:
-        seen = self.root / "seen"
-        self.assertEqual(self.sync(f'[ -e {seen} ] && exit 0; touch {seen}; echo "sync already in progress" >&2; exit 1'),
-                         (True, "up to date"))
+    def test_rebuild_needs_room_for_a_second_database(self):
+        self.archive.touch()
+        Path(f"{self.archive}-resync").touch()
+        with mock.patch.object(retention, "STOP_FREE", 6 * 10**9):
+            self.assertFalse(self.sync("exit 0", free=5)[0])
 
-    def test_sync_stops_the_daemon_at_its_limits(self) -> None:
-        stopped = self.root / "stopped"
-        body = f'[ "$1 $2" = "daemon stop" ] && {{ touch {stopped}; exit 0; }}; exec sleep 30'
+    def test_sync_stops_only_its_offline_process_at_limits(self):
         for kw, reason in (({"limit": 0}, "time limit"), ({"free": [100, 2]}, "low disk space")):
-            self.assertEqual(self.sync(body, **kw), (False, f"stopped: {reason}"))
-            self.assertTrue(stopped.exists())
-            stopped.unlink()
+            self.assertEqual(self.sync("exec sleep 30", **kw), (False, f"stopped: {reason}"))
+
+    def test_stopped_archive_read_fallback_never_ignores_a_wal(self):
+        db = mock.MagicMock()
+        db.execute.side_effect = sqlite3.OperationalError("unable to open database file")
+        with mock.patch.object(retention, "AGENTSVIEW", self.archive), \
+             mock.patch.object(sqlite3, "connect", return_value=db) as connect:
+            retention._connect(self.archive)
+            self.assertIn("immutable=1", connect.call_args.args[0])
+            Path(f"{self.archive}-wal").touch()
+            with self.assertRaises(sqlite3.OperationalError):
+                retention._connect(self.archive)
 
     def test_sync_does_not_start_on_a_full_disk(self) -> None:
         ran = self.root / "ran"

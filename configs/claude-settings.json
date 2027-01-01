@@ -24,9 +24,7 @@
     "e2e-reviewer": "user-invocable-only",
     "playwright-test-generator": "user-invocable-only",
     "deploy-to-vercel": "user-invocable-only",
-    "vercel-cli-with-tokens": "user-invocable-only",
-    "vercel-react-best-practices": "user-invocable-only",
-    "vercel-composition-patterns": "user-invocable-only"
+    "vercel-cli-with-tokens": "user-invocable-only"
   },
   "allowedMcpServers": [
     {
@@ -51,22 +49,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "rtk hook claude"
-          },
-          {
-            "type": "command",
             "command": "~/.claude/hooks/pretool-guard.sh"
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "Edit|Write|MultiEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "~/.claude/hooks/skill-md-edit-warn.sh"
           }
         ]
       }

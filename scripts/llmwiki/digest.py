@@ -299,7 +299,6 @@ def agentsview_entries(db, session_id: str) -> Iterator[tuple]:
 _EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 _PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+?)(?:\\n|$)", re.M)
 _COMMIT = re.compile(r"^\[[^\]\n]*?\b([0-9a-f]{7,40})\] (.+)$", re.M)
-_COMMIT_RTK = re.compile(r"^ok\b\W*([0-9a-f]{7,40})\b(.*)$", re.M)
 _PULL = re.compile(r"https://[\w.-]+/[\w.-]+/[\w.-]+/(?:pull|merge_requests)/\d+")
 _CHECK = re.compile(r"\b(?:pytest|unittest|bats|vitest|jest|playwright test|cypress run|tsc|eslint|ruff|mypy|"
                     r"shellcheck|cargo (?:test|clippy|check)|go (?:test|vet)|mvn|gradlew?|verify\.sh|"
@@ -417,11 +416,8 @@ def digest(entries: Iterator[tuple]) -> dict | None:
             output = value["text"]
             shown = redact(_command_key(command)) or name
             if "git" in command:
-                for pattern in (_COMMIT, _COMMIT_RTK):
-                    if pattern is _COMMIT_RTK and "commit" not in command:
-                        continue
-                    for sha, subject in pattern.findall(output):
-                        commits.setdefault(sha, {"line": n, "sha": sha, "subject": redact(subject.strip())[:200]})
+                for sha, subject in _COMMIT.findall(output):
+                    commits.setdefault(sha, {"line": n, "sha": sha, "subject": redact(subject.strip())[:200]})
             if "pr create" in command or "pull_request_create" in name:
                 for url in _PULL.findall(output):
                     pulls.setdefault(url, n)

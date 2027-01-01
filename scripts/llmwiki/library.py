@@ -33,7 +33,7 @@ def _load(name: str):
     return module
 
 
-vaultio, compiler = _load("vaultio"), _load("compiler")
+vaultio, config = _load("vaultio"), _load("config")
 
 RAW_DIR = "raw"
 LIB_DIR = "library"
@@ -127,7 +127,7 @@ def ingest(vault: Path) -> dict:
             # resync decision to the caller.
             changed.append(stale.stem)
             continue
-        slug = compiler.safe_slug(src.stem)
+        slug = config.safe_slug(src.stem)
         page = _unique_page(vault / LIB_DIR, slug)
         meta = {
             "type": "library",

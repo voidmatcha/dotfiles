@@ -58,31 +58,6 @@ install_claude_code
 ensure_npm_global_latest "skills" "skills" \
   || warn "skills CLI install/update failed — continuing with the installed version"
 
-RETIRED_GLOBAL_SKILLS=(
-  "humanizer"
-  "humanize"
-  "humanize-korean"
-  "humanize-redo"
-  "karpathy-guidelines"
-  "doc-coauthoring"
-  "frontend-design"
-  "internal-comms"
-  "webapp-testing"
-  "mcp-builder"
-  "skill-creator"
-  "graphify"
-)
-
-if $DRY_RUN; then
-  info "[dry-run] skills remove ${RETIRED_GLOBAL_SKILLS[*]} --global --yes"
-elif command -v skills &>/dev/null; then
-  if skills remove "${RETIRED_GLOBAL_SKILLS[@]}" --global --yes; then
-    info "Removed retired global skills"
-  else
-    warn "Retired global skill cleanup failed; existing skills were left visible"
-  fi
-fi
-
 # Repo-local skills/plugin bundle. This keeps locally-authored skills in this
 # repository and installs them through the same setup path instead of scattering
 # copies under ~/.claude or ~/.codex.
@@ -143,9 +118,6 @@ if ! $DRY_RUN; then
   remove_tracked_claude_local_marketplace
 fi
 
-# Third-party marketplaces to register; empty while every plugin is official.
-PLUGIN_MARKETPLACES=()
-
 PLUGINS=(
   "security-guidance@claude-plugins-official"
   # Native code intelligence: automatic diagnostics after edits plus the LSP
@@ -156,56 +128,6 @@ PLUGINS=(
   "jdtls-lsp@claude-plugins-official"
 )
 
-RETIRED_PLUGINS=(
-  "codex@openai-codex"
-  "ralph-loop@claude-plugins-official"
-  "autoresearch@autoresearch"
-  "skills-janitor@skills-janitor"
-  "superpowers@claude-plugins-official"
-  "frontend-design@claude-plugins-official"
-  "rust-analyzer-lsp@claude-plugins-official"
-  "fakechat@claude-plugins-official"
-  "vercel@claude-plugins-official"
-  "session-report@claude-plugins-official"
-  "claude-md-management@claude-plugins-official"
-  "hookify@claude-plugins-official"
-  "review-loop@hamel-review"
-  "comprehensive-review@claude-code-workflows"
-  "javascript-typescript@claude-code-workflows"
-  "python-development@claude-code-workflows"
-  "frontend-mobile-development@claude-code-workflows"
-  "security-scanning@claude-code-workflows"
-  "documentation-generation@claude-code-workflows"
-  "unit-testing@claude-code-workflows"
-  "git-pr-workflows@claude-code-workflows"
-  "tdd-workflows@claude-code-workflows"
-  "error-debugging@claude-code-workflows"
-  "ui-design@claude-code-workflows"
-  "accessibility-compliance@claude-code-workflows"
-  "content-marketing@claude-code-workflows"
-  "seo-content-creation@claude-code-workflows"
-  "seo-technical-optimization@claude-code-workflows"
-  "seo-analysis-monitoring@claude-code-workflows"
-)
-
-# plugin|marketplace|source repo. These retire only when the marketplace still
-# points at the source this setup installed; a company source may reuse both
-# names and must survive the public-dotfiles cleanup.
-RETIRED_SOURCE_PLUGINS=(
-  "claude-hud@claude-hud|claude-hud|jarrodwatts/claude-hud"
-)
-
-# Retired by name, so never list a name another source may reuse. The public
-# claude-hud marketplace is handled by RETIRED_SOURCE_PLUGINS above; a company
-# marketplace that shares the name is preserved.
-RETIRED_MARKETPLACES=(
-  "openai-codex"
-  "skills-janitor"
-  "claude-code-workflows"
-  "autoresearch"
-  "hamel-review"
-)
-
 info "Installing Claude Code Plugins..."
 
 # `claude plugin` is interactive when the marketplace/plugin is already
@@ -213,98 +135,11 @@ info "Installing Claude Code Plugins..."
 # because Claude Code reads from /dev/tty. So we check state JSON first and
 # route to install or update accordingly. 180s timeout is the last-resort
 # safety net for first-time installs that legitimately stall.
-KNOWN_MARKETPLACES_JSON="$HOME/.claude/plugins/known_marketplaces.json"
 INSTALLED_PLUGINS_JSON="$HOME/.claude/plugins/installed_plugins.json"
-# shellcheck disable=SC2016 # jq variables are passed via --arg.
-MARKETPLACE_REPO_FILTER='to_entries[] | select(.value.source.repo == $r)'
 # A plugin key can hold entries from several project/user scopes. Setup owns
 # only the user entry; project installations belong to those projects.
 # shellcheck disable=SC2016 # jq variables are passed via --arg.
 INSTALLED_PLUGIN_FILTER='any(.plugins[$p][]?; .scope == "user")'
-# shellcheck disable=SC2016 # jq variables are passed via --arg.
-MARKETPLACE_NAME_FILTER='has($m)'
-# shellcheck disable=SC2016 # jq variables are passed via --arg.
-MARKETPLACE_SOURCE_FILTER='.[$m].source.repo == $r'
-
-retire_source_plugin() {
-  local plugin="$1" marketplace="$2" source_repo="$3"
-
-  if $DRY_RUN; then
-    info "[dry-run] retire $plugin only from $source_repo"
-    return 0
-  fi
-
-  if ! json_entry_exists "$KNOWN_MARKETPLACES_JSON" \
-      "$MARKETPLACE_SOURCE_FILTER" --arg m "$marketplace" --arg r "$source_repo"; then
-    if json_entry_exists "$INSTALLED_PLUGINS_JSON" \
-        "$INSTALLED_PLUGIN_FILTER" --arg p "$plugin"; then
-      warn "Preserving $plugin: marketplace source is not $source_repo"
-    fi
-    return 0
-  fi
-
-  if json_entry_exists "$INSTALLED_PLUGINS_JSON" \
-      "$INSTALLED_PLUGIN_FILTER" --arg p "$plugin"; then
-    if with_timeout 60 claude plugin uninstall --scope user --yes "$plugin" </dev/null; then
-      info "Uninstalled retired plugin: $plugin"
-    else
-      warn "Could not uninstall retired plugin: $plugin"
-      return 0
-    fi
-  fi
-
-  if with_timeout 60 claude plugin marketplace remove "$marketplace" </dev/null; then
-    info "Removed retired marketplace: $marketplace ($source_repo)"
-  else
-    warn "Could not remove retired marketplace: $marketplace"
-  fi
-}
-
-# bash 3.2 treats "${arr[@]}" of an empty array as unbound under set -u.
-for marketplace in ${PLUGIN_MARKETPLACES[@]+"${PLUGIN_MARKETPLACES[@]}"}; do
-  if $DRY_RUN; then
-    info "[dry-run] claude plugin marketplace add $marketplace"
-  elif json_entry_exists "$KNOWN_MARKETPLACES_JSON" \
-      "$MARKETPLACE_REPO_FILTER" --arg r "$marketplace"; then
-    info "Marketplace already registered: $marketplace"
-  else
-    if with_timeout 180 claude plugin marketplace add "$marketplace" </dev/null; then
-      info "Added marketplace: $marketplace"
-    else
-      info "⚠️  Failed marketplace: $marketplace (timeout or error — re-run manually if needed)"
-    fi
-  fi
-done
-
-for retired_source_plugin in "${RETIRED_SOURCE_PLUGINS[@]}"; do
-  IFS='|' read -r plugin marketplace source_repo <<< "$retired_source_plugin"
-  retire_source_plugin "$plugin" "$marketplace" "$source_repo"
-done
-
-for plugin in "${RETIRED_PLUGINS[@]}"; do
-  if $DRY_RUN; then
-    info "[dry-run] claude plugin uninstall $plugin"
-  elif json_entry_exists "$INSTALLED_PLUGINS_JSON" "$INSTALLED_PLUGIN_FILTER" --arg p "$plugin"; then
-    if with_timeout 60 claude plugin uninstall --scope user --yes "$plugin" </dev/null; then
-      info "Uninstalled retired plugin: $plugin"
-    else
-      warn "Could not uninstall retired plugin: $plugin"
-    fi
-  fi
-done
-
-for marketplace in "${RETIRED_MARKETPLACES[@]}"; do
-  if $DRY_RUN; then
-    info "[dry-run] claude plugin marketplace remove $marketplace"
-  elif json_entry_exists "$KNOWN_MARKETPLACES_JSON" \
-      "$MARKETPLACE_NAME_FILTER" --arg m "$marketplace"; then
-    if with_timeout 60 claude plugin marketplace remove "$marketplace" </dev/null; then
-      info "Removed retired marketplace: $marketplace"
-    else
-      warn "Could not remove retired marketplace: $marketplace"
-    fi
-  fi
-done
 
 # Refresh every registered marketplace before the install/update pass. Without
 # this, `claude plugin update` compares against a stale cached manifest and
@@ -347,52 +182,6 @@ fi
 # `claude mcp add-json`). Symlinking configs/mcp.json into ~/.claude/.mcp.json
 # does NOT work — verified: `claude mcp add --scope user` writes to
 # ~/.claude.json directly.
-RETIRED_USER_MCPS=(
-  "chrome-devtools"
-  "linkedin"
-  "figma-developer-mcp"
-  "zeplin"
-  # Replaced by the native LSP plugins above: serena failed ~15% of calls
-  # (one auto-detected language per checkout, re-created in every worktree)
-  # and codegraph was unused without per-repo indexes.
-  "serena"
-  "codegraph"
-)
-
-prune_retired_user_mcps() {
-  local name cleanup_failed=0
-  for name in "${RETIRED_USER_MCPS[@]}"; do
-    if $DRY_RUN; then
-      info "[dry-run] claude mcp remove --scope user $name (if present)"
-      continue
-    fi
-
-    # Leave independently managed MCPs untouched. This allowlist contains only
-    # registrations that this repository used to own and has since retired.
-    # shellcheck disable=SC2016 # jq variable is passed via --arg.
-    if ! json_entry_exists "$HOME/.claude.json" '.mcpServers[$n] != null' \
-        --arg n "$name"; then
-      continue
-    fi
-    if ! command -v claude &>/dev/null; then
-      warn "claude not available — cannot remove retired MCP: $name"
-      cleanup_failed=1
-      continue
-    fi
-
-    # shellcheck disable=SC2016 # jq variable is passed via --arg.
-    if with_timeout 30 claude mcp remove --scope user "$name" >/dev/null 2>&1 \
-        && ! json_entry_exists "$HOME/.claude.json" '.mcpServers[$n] != null' \
-          --arg n "$name"; then
-      info "Removed retired user-scope MCP: $name"
-    else
-      warn "Failed to remove retired user-scope MCP: $name"
-      cleanup_failed=1
-    fi
-  done
-  return "$cleanup_failed"
-}
-
 restore_mcp_entry() {
   local name="$1" entry="$2"
   with_timeout 30 claude mcp remove --scope user "$name" >/dev/null 2>&1 || true
@@ -538,26 +327,8 @@ PY
   return "$registration_failed"
 }
 
-if ! prune_retired_user_mcps; then
-  warn "Retired user-scope MCP cleanup was incomplete"
-fi
-
 info "Registering user-scope MCP servers from configs/mcp.json..."
 register_mcp_from_file "$DOTFILES_DIR/configs/mcp.json"
-
-# session-wrap overlaps the llmwiki session lifecycle. Retire the old manually
-# installed directory recoverably instead of leaving an untracked active plugin.
-SESSION_WRAP_DIR="$HOME/.claude/plugins/session-wrap"
-if [ -d "$SESSION_WRAP_DIR" ]; then
-  SESSION_WRAP_TRASH="$(next_backup_path "$HOME/.Trash/session-wrap")"
-  if $DRY_RUN; then
-    info "[dry-run] retire session-wrap -> $SESSION_WRAP_TRASH"
-  else
-    ensure_dir "$HOME/.Trash"
-    mv "$SESSION_WRAP_DIR" "$SESSION_WRAP_TRASH"
-    info "Retired session-wrap recoverably: $SESSION_WRAP_TRASH"
-  fi
-fi
 
 # Claude marks superseded plugin versions as orphaned but never reclaims them.
 # Keep a seven-day grace period so an already-running session can finish using

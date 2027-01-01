@@ -20,6 +20,8 @@
     <string>/bin/sh</string>
     <string>-lc</string>
     <string>set -e
+# User site initialization can block under launchd. This job uses the standard library.
+export PYTHONNOUSERSITE=1
 d="${DOTFILES_DIR:-$(for l in "$HOME/.zshrc" "$HOME/.agent/AGENTS.md" "$HOME/.claude/settings.json"; do t=$(readlink "$l" 2&gt;/dev/null) || continue; r=$(cd "$(dirname "$t")/.." 2&gt;/dev/null &amp;&amp; pwd) || continue; [ -d "$r/scripts" ] &amp;&amp; printf %s "$r" &amp;&amp; break; done)}"
 [ -n "$d" ] || { echo "llmwiki: dotfiles checkout not found" &gt;&amp;2; exit 1; }
 py=
@@ -32,12 +34,12 @@ done
 cd "$d"
 # The snapshot is the only copy of what lives nowhere but the vault - the prose
 # outside the GEN markers and the pages under tasks/. Under a bare `set -e` a
-# failing ingest or compile ended the run before it ever got there, so one
+# failing digest or compile ended the run before it ever got there, so one
 # damaged hand-edited page stopped every backup from that night on and nothing
 # said so. Run every step regardless, and still exit non-zero so launchd and
 # __HOME__/Library/Logs/llmwiki.err keep reporting the failure.
 rc=0
-"$py" -m scripts.llmwiki ingest || rc=1
+"$py" -m scripts.llmwiki digest build || rc=1
 "$py" -m scripts.llmwiki compile || rc=1
 "$py" -m scripts.llmwiki snapshot || rc=1
 # Last, because an AgentsView rebuild can take hours.

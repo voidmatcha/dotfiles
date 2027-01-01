@@ -52,7 +52,7 @@ def write_page(path: Path, meta: dict, body: str) -> bool:
 
 
 def append_log(vault: Path, kind: str, detail: str) -> None:
-    vault.mkdir(parents=True, exist_ok=True)
+    vault.mkdir(mode=0o700, parents=True, exist_ok=True)
     line = f"## [{date.today().isoformat()}] {kind} | {detail}\n"
     fd = os.open(vault / "log.md", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
     try:

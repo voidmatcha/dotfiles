@@ -28,15 +28,15 @@ historical feedback or mutate session state by itself.
 - Prefer same-session continuation while cache is warm and context is not bloated.
 - Prefer `/compact` when the same task must continue and important context would be lost by clearing.
 - Prefer `/clear` when the task is disposable, done, or a fresh branch would be cleaner than preserving history.
-- Never auto-run `/clear`, `/compact`, or a handoff from the hook; surface the recommendation and let the active agent/user apply it.
+- Never auto-run `/clear`, `/compact`, or a handoff. Let the user decide.
 
 ## Tool priority
 
 - **Claude/Codex with agentsview**: use agentsview for local session-shape and usage evidence; treat it as lower confidence for the current live prompt.
 - **ccusage**: useful historical spend signal, not a current-context oracle; run only when explicitly needed (`--include-ccusage`).
-- **No tools available**: fall back to local hook state, prompt size, transcript size, idle time, and turn count.
+- **No tools available**: use visible session evidence and prompt size. Report unknowns when live context is unavailable.
 
 ## Availability
 
-- Claude: repo install links `~/.claude/hooks/context-check.sh` and the `local-skills@dotfiles-local` plugin exposes this skill.
+- Claude: run this skill on demand through `local-skills@dotfiles-local`.
 - Codex: `scripts/skills.sh codex` symlinks this skill into `~/.codex/skills/context-check`; use `$context-check` or run the script directly.

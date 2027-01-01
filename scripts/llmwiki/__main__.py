@@ -43,11 +43,9 @@ def _load(name: str):
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="llmwiki")
     sub = p.add_subparsers(dest="command", required=True)
-
     init_p = sub.add_parser("init", help="vault 생성")
     init_p.add_argument("--force", action="store_true")
 
-    sub.add_parser("ingest", help="Claude·Codex 세션 로그 증분 임포트")
     sub.add_parser("compile", help="이벤트에서 vault 뷰 재생성")
     sub.add_parser("lint")
     sub.add_parser("status")
@@ -141,13 +139,6 @@ def build_parser() -> argparse.ArgumentParser:
     snap_p = sub.add_parser("snapshot")
     snap_p.add_argument("--keep", type=int, default=14)
 
-    serve_p = sub.add_parser("serve", help="읽기 전용 웹 뷰")
-    serve_p.add_argument("--port", type=int, default=8391)
-    serve_p.add_argument("--refresh", type=int, default=60,
-                         help="N초마다 ingest. 0이면 끔. vault 는 건드리지 않는다")
-    serve_p.add_argument("--bind", default="127.0.0.1",
-                         help="기본 주소는 127.0.0.1")
-
     sub.add_parser("hook-session-start")
     sub.add_parser("hook-user-prompt")
     return p
@@ -182,8 +173,6 @@ def _hook_session_start(home: Path, vault: Path, cfg) -> None:
     # Spec 8.3 says to inject the open tasks "of that project". Without the
     # filter, project B tasks leak into a project A session and fill the 5-item
     # cap, bringing back through the injection path the mixing 8.2 blocked.
-    # cfg goes to list_open too, so tasks stored before identity was
-    # canonicalized are normalized on read instead of silently missing the cwd.
     # Explicit task names are also useful in scratch sessions outside Git.
     if TASK_NAME.fullmatch(name):
         try:
@@ -196,10 +185,7 @@ def _hook_session_start(home: Path, vault: Path, cfg) -> None:
                 tasks.bind(home, session_id, name)
     else:
         project = _project_at(cfg, payload)
-        rows = queries.list_open(vault, project=project, cfg=cfg)
-        if project is None:
-            # Preserve the legacy title list without exposing project checkpoints.
-            rows = [{k: r[k] for k in ("id", "title", "status") if k in r} for r in rows]
+        rows = queries.list_open(vault, project=project, cfg=cfg) if project else []
     context = queries.brief(rows, max_chars=480)
     print(json.dumps(
         {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": context}},
@@ -312,19 +298,9 @@ def main(argv: list[str] | None = None) -> int:
             log_hook_failure(args.command, exc)
         return 0
 
-    if args.command == "serve":
-        _load("webview").serve(home, vault, cfg, args.bind, args.port, args.refresh)
-        return 0
-
     if args.command == "init":
         print(_load("scaffold").init(vault, home, args.force))
         return 0
-
-    if args.command == "ingest":
-        print({"native": _load("native_ingest").run(home)})
-        result = _retention().build(home)
-        print({"digest": result})
-        return 1 if result.get("errors") else 0
 
     if args.command == "archive-sync":
         ok, detail = _retention().sync_archive()

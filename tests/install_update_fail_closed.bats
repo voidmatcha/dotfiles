@@ -587,7 +587,7 @@ SH
 
 prepare_claude_fixture() {
   local root="$1" home="$2" fakebin="$3" mcp_json="$4"
-  mkdir -p "$root/configs" "$root/scripts" "$home/.claude/plugins/session-wrap" "$fakebin"
+  mkdir -p "$root/configs" "$root/scripts" "$home/.claude" "$fakebin"
   printf '%s\n' "$mcp_json" > "$root/configs/mcp.json"
   cat > "$root/scripts/skills.sh" <<'SH'
 #!/bin/bash

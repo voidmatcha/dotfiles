@@ -1,7 +1,7 @@
 {
   "name": "local-skills",
-  "version": "0.1.63",
-  "description": "Local skills for dotfiles verification and sync, public research, debugging, benchmarking, change reviews, OSS contributions, tutoring, usage audits, code-server worktree links and local previews, vault curation, job tracking, provenance, and work-scope safety.",
+  "version": "0.1.75",
+  "description": "Local skills for dotfiles verification and sync, public research, debugging, benchmarking, change reviews, OSS contributions, tutoring, usage audits, code-server worktree links and local previews, vault curation, job tracking, and work-scope safety.",
   "author": {
     "name": "YONGJAE LEE",
     "url": "https://github.com/voidmatcha"
@@ -10,6 +10,7 @@
   "license": "MIT",
   "keywords": [
     "review-loop",
+    "bet-your-life",
     "oss-pr",
     "oss-tutor",
     "local-skills",

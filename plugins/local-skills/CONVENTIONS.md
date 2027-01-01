@@ -59,12 +59,13 @@ not the name. This index is for the judgment-call ones that are easy to forget:
 | Situation | Skill |
 | --- | --- |
 | Review a change, stress-test assumptions and recheck findings | `review-loop` |
+| Reassess confidence in a recommendation or decide whether it is worth acting on | `bet-your-life` |
 | Assess unclaimed work or prepare an upstream PR | `oss-pr` |
 | Practice explaining the reasoning behind a real patch | `oss-tutor` |
 | AI output to fact-check before trusting or publishing | `verify-output` |
 | Bug / regression / flaky failure — find the cause | `hypothesis-debugging` |
 | Need public web/GitHub research beyond local files | `agent-reach` |
-| Imported or adapted an external agent asset | `source-provenance` |
+| Imported or adapted an external agent asset | [Source provenance](#source-provenance) |
 | Decide whether overlapping agent surfaces should be pruned | `agent-usage-audit` |
 | Check or review an English-to-Korean translation or a Korean rewrite | `gyojeong` (installed from its own repo, when present) |
 | Verify dotfiles or apply requested changes | `dotfiles-sync` |
@@ -78,3 +79,13 @@ The three skills are original local procedures. They run independently of Magpie
 - Contribution preparation: [Magpie issue gathering](https://github.com/apache/magpie/blob/main/plugins/magpie-issue/skills/triage/state-gather.md), [first PR checks](https://github.com/apache/magpie/tree/main/plugins/magpie-pr-management/skills/pre-first-pr-check) and [GitHub review threads](https://github.com/openai/skills/tree/main/skills/.curated/gh-address-comments). Always state the actual read coverage.
 - Tutoring: [grilling](https://github.com/mattpocock/skills/tree/main/skills/productivity/grilling) maps decision dependencies. [BloomTutor](https://github.com/Li-Evan/BloomTutor/tree/main/skills/learn-feynman) elicits explanations. In interview mode wait for the learner's prediction before suggesting an answer.
 - When evaluating impact, compare against the same artifacts without the skill and separate routing from outcomes. See [skill-creator](https://github.com/anthropics/skills/tree/main/skills/skill-creator) and the local bench-protocol.
+
+## Source provenance
+
+For imported skills, prompts, scripts and hooks, record the upstream URL, license,
+import mode (vendored, adapted or inspired) and local changes beside the asset.
+Keep upstream license files. Mark missing facts as unknown and flag them for review.
+Use `license` and string-valued `metadata` entries such as
+`dotfiles.provenance.upstream`, `dotfiles.provenance.mode` and
+`dotfiles.provenance.local-changes` in skill frontmatter.
+Run `python3 scripts/source_provenance_audit.py --strict` from the dotfiles root.

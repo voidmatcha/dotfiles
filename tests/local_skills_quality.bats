@@ -12,9 +12,9 @@ teardown() {
   rm -rf "$TMPDIR_TEST"
 }
 
-@test "unsafe asset improver is quarantined outside the published skill root" {
+@test "retired asset improver stays out of the plugin" {
   [ ! -e "$REPO_ROOT/plugins/local-skills/skills/asset-improver/SKILL.md" ]
-  [ -f "$REPO_ROOT/plugins/local-skills/quarantine/asset-improver/SKILL.md" ]
+  [ ! -e "$REPO_ROOT/plugins/local-skills/quarantine/asset-improver" ]
 }
 
 @test "project tracking stays local without a published gist helper" {
@@ -42,7 +42,7 @@ teardown() {
 }
 
 @test "dotfiles-backed skills use an explicit repo root instead of caller cwd" {
-  for skill in agent-usage-audit dotfiles-sync source-provenance; do
+  for skill in agent-usage-audit dotfiles-sync llmwiki-curate; do
     file="$REPO_ROOT/plugins/local-skills/skills/$skill/SKILL.md"
     grep -q 'DOTFILES_DIR=' "$file"
     ! grep -Eq "[\`]?python3 scripts/|[\`]?bash scripts/" "$file"
@@ -74,6 +74,9 @@ for path in sorted((root / "skills").rglob("*")):
     text = path.read_text(encoding="utf-8", errors="ignore")
     if path.name == "SKILL.md" and text.startswith("---\n"):
         _, _, text = text.split("---\n", 2)
+    # This localized direction is sent to the Korean speech model.
+    if relative.as_posix() == "motion-director/scripts/gemini-tts.py":
+        text = text.replace("자연스러운 한국어 일상 대화. 과장 없이 담담하게.", "", 1)
     assert not hangul.search(text), f"unexpected Korean prose: {relative}"
 
 for manifest in (root / ".claude-plugin/plugin.json", root / ".codex-plugin/plugin.json"):
@@ -96,16 +99,7 @@ PY
   [ -z "$output" ]
 }
 
-@test "no plugin file carries a maintainer home path, quarantine included" {
-  # The check above only covers the published tree. Quarantined means "not
-  # shipped as a skill", not "not published" — this repository is public, so an
-  # absolute path in a quarantined file leaks the maintainer's username just as
-  # readily. One had been sitting there, and nothing caught it because the scan
-  # stopped at skills/.
-  #
-  # Destructive git patterns are deliberately not checked here: a quarantined
-  # tool holding a dangerous command is the reason it is quarantined, not a
-  # defect to fix.
+@test "no plugin file carries a maintainer home path" {
   run grep -RInE '/Users/[[:alnum:]_.-]+|/home/[[:alnum:]_.-]+' \
     "$REPO_ROOT/plugins/local-skills"
   [ "$status" -eq 1 ]
@@ -164,7 +158,7 @@ PY
   printf '#!/bin/sh\ntouch "$HOME/unwanted-fetch"\nexit 1\n' > "$TMPDIR_TEST/bin/curl"
   chmod +x "$TMPDIR_TEST/bin/curl"
   run env HOME="$home" CODEX_HOME="$home/.codex" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=false \
-    PATH="$TMPDIR_TEST/bin:/usr/bin:/bin" bash "$REPO_ROOT/scripts/skills.sh" codex --local-only
+    PATH="$TMPDIR_TEST/bin:/usr/bin:/bin" bash "$REPO_ROOT/scripts/skills.sh" codex
   [ "$status" -eq 0 ]
   [ ! -e "$home/unwanted-fetch" ]
   [ "$(cat "$target/personal/SKILL.md")" = preserve ]
@@ -206,4 +200,16 @@ PY
   done
   grep -Fq 'scripts/ui-audit' "$skill/references/ui-review.md"
   test -s "$REPO_ROOT/scripts/ui-audit/audit.mjs"
+}
+
+@test "motion guides are reachable without registering extra skills" {
+  skills="$REPO_ROOT/plugins/local-skills/skills"
+  for name in explainer-default gsap-core gsap-timeline; do
+    guide="references/$name/guide.md"
+    [ -s "$skills/motion-director/$guide" ]
+    grep -Fq "($guide)" "$skills/motion-director/SKILL.md"
+    [ ! -e "$skills/$name" ]
+  done
+  [ ! -e "$skills/source-provenance" ]
+  grep -q source_provenance_audit "$REPO_ROOT/plugins/local-skills/CONVENTIONS.md"
 }
