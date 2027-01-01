@@ -58,14 +58,23 @@ not the name. This index is for the judgment-call ones that are easy to forget:
 
 | Situation | Skill |
 | --- | --- |
+| Review a change, stress-test assumptions and recheck findings | `review-loop` |
+| Assess unclaimed work or prepare an upstream PR | `oss-pr` |
+| Practice explaining the reasoning behind a real patch | `oss-tutor` |
 | AI output to fact-check before trusting or publishing | `verify-output` |
 | Bug / regression / flaky failure — find the cause | `hypothesis-debugging` |
-| About to commit to a costly, hard-to-reverse plan | `premortem` |
 | Need public web/GitHub research beyond local files | `agent-reach` |
 | Imported or adapted an external agent asset | `source-provenance` |
 | Decide whether overlapping agent surfaces should be pruned | `agent-usage-audit` |
-| Mine repeated corrections from local session JSONL | `session-feedback-audit` |
 | Check or review an English-to-Korean translation or a Korean rewrite | `gyojeong` (installed from its own repo, when present) |
-| Verify this dotfiles repo before install | `dotfiles-verify` |
+| Verify dotfiles or apply requested changes | `dotfiles-sync` |
 | Decide continue / compact / clear / hand off | `context-check` |
-| Hand work to a fresh Claude/Codex session | `orca-cli` (Orca handoff) |
+
+## Contribution workflows
+
+The three skills are original local procedures. They run independently of Magpie. Use public examples as design references, never as authority for another project's policy.
+
+- Review decisions and counterexamples: [Google's test review guidance](https://github.com/google/eng-practices/blob/master/review/reviewer/looking-for.md), [Superpowers feedback handling](https://github.com/obra/superpowers/tree/main/skills/receiving-code-review) and [Magpie testing fixtures](https://github.com/apache/magpie/tree/main/tools/skill-evals/evals/pr-management-code-review/step-4-testing). Keep failed controls and distinguish test presence from detection.
+- Contribution preparation: [Magpie issue gathering](https://github.com/apache/magpie/blob/main/plugins/magpie-issue/skills/triage/state-gather.md), [first PR checks](https://github.com/apache/magpie/tree/main/plugins/magpie-pr-management/skills/pre-first-pr-check) and [GitHub review threads](https://github.com/openai/skills/tree/main/skills/.curated/gh-address-comments). Always state the actual read coverage.
+- Tutoring: [grilling](https://github.com/mattpocock/skills/tree/main/skills/productivity/grilling) maps decision dependencies. [BloomTutor](https://github.com/Li-Evan/BloomTutor/tree/main/skills/learn-feynman) elicits explanations. In interview mode wait for the learner's prediction before suggesting an answer.
+- When evaluating impact, compare against the same artifacts without the skill and separate routing from outcomes. See [skill-creator](https://github.com/anthropics/skills/tree/main/skills/skill-creator) and the local bench-protocol.

@@ -1,0 +1,43 @@
+#!/bin/bash
+set -euo pipefail
+
+repo=https://github.com/voidmatcha/dotfiles.git
+revision=__DOTFILES_REVISION__
+target=${DOTFILES_DIR:-"$HOME/dotfiles"}
+
+usage() {
+  echo "Usage: dotfiles-setup [--dry-run] [--yes] [--non-interactive] [--upgrade]"
+}
+
+for arg in "$@"; do
+  case "$arg" in
+    --help|-h) usage; exit 0 ;;
+    --dry-run|--yes|-y|--non-interactive|--upgrade) ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
+
+if [[ "$target" != /* || -L "$target" ]]; then
+  echo "Use an absolute checkout path without a trailing symlink." >&2
+  exit 1
+fi
+
+if [[ ! -e "$target" ]]; then
+  git clone --branch main --single-branch --no-checkout --no-recurse-submodules -- "$repo" "$target"
+  git -C "$target" checkout -b dotfiles-setup "$revision"
+  git -C "$target" branch --set-upstream-to=origin/main
+fi
+
+if [[ ! -d "$target/.git" ]] ||
+   [[ $(git -C "$target" config --get remote.origin.url) != "$repo" ]] ||
+   [[ $(git -C "$target" rev-parse HEAD) != "$revision" ]]; then
+  echo "Unexpected checkout. Use a new DOTFILES_DIR or inspect your existing checkout." >&2
+  exit 1
+fi
+changes=$(git -C "$target" status --porcelain --untracked-files=normal)
+if [[ -n "$changes" ]]; then
+  echo "Local changes found. Leaving checkout untouched." >&2
+  exit 1
+fi
+export SKIP_COMPANY_OVERLAY=true
+exec /bin/bash "$target/install.sh" "$@"

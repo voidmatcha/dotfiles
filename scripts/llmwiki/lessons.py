@@ -40,8 +40,7 @@ HEADING = "## 실패한 시도 (다시 하지 말 것)"
 LEDGER = "lessons.ndjson"
 
 # Weight 2 is wording close to "I broke something", 1 is circumstantial evidence.
-# Korean and English are matched together. claude-mem summaries come out with the
-# two languages mixed.
+# Session summaries can mix Korean and English.
 _SIGNALS: tuple[tuple[str, int], ...] = (
     ("되돌", 2), ("롤백", 2), ("rollback", 2), ("revert", 2),
     ("깨뜨", 2), ("깨먹", 2), ("깨졌", 2), ("깨진", 2),

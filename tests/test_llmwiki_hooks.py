@@ -58,6 +58,37 @@ def _main():
     return module
 
 
+class NativeCaptureTest(unittest.TestCase):
+    def test_cli_ingest_loads_only_config_and_native_capture(self):
+        cli = _main()
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            native = mock.Mock()
+            native.run.return_value = {"added": 1}
+            modules = {"config": _load("config"), "native_ingest": native}
+            with mock.patch.dict(os.environ, {"LLMWIKI_HOME": temp, "LLMWIKI_VAULT": temp}), \
+                 mock.patch.object(cli, "_load", side_effect=modules.__getitem__), \
+                 mock.patch.object(cli, "_retention") as retention, \
+                 mock.patch("builtins.print") as output:
+                retention.return_value.build.return_value = {"digested": 2}
+                self.assertEqual(cli.main(["ingest"]), 0)
+                retention.return_value.build.return_value = {"errors": 1}
+                self.assertEqual(cli.main(["ingest"]), 1)
+            self.assertEqual(native.run.call_args_list, [mock.call(home)] * 2)
+            self.assertEqual(output.call_args_list[:2], [mock.call({"native": {"added": 1}}),
+                                                         mock.call({"digest": {"digested": 2}})])
+
+    def test_web_refresh_retries_native_capture_after_failure(self):
+        web = _load("webview")
+        native = mock.Mock()
+        native.run.side_effect = [OSError("temporary failure"), None]
+        with mock.patch.object(web, "_load", side_effect={"native_ingest": native}.__getitem__), \
+             mock.patch.object(web.time, "sleep", side_effect=[None, None, StopIteration]), \
+             mock.patch("builtins.print"), self.assertRaises(StopIteration):
+            web._refresher(Path("fixture"), 60)
+        self.assertEqual(native.run.call_args_list, [mock.call(Path("fixture"))] * 2)
+
+
 def write_config(home: Path, text: str) -> None:
     home.mkdir(parents=True, exist_ok=True)
     (home / "config.toml").write_text(text, encoding="utf-8")
@@ -81,6 +112,61 @@ def run_cli(args: list[str], payload, home: Path, vault: Path,
 
 
 class HooksTest(unittest.TestCase):
+    def test_checkpoint_is_scoped_to_git_project_and_stops_when_done(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            home, vault = Path(d) / "h", Path(d) / "v"
+            repo, linked = Path(d) / "alpha", Path(d) / "ship"
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            subprocess.run(["git", "-C", str(repo), "-c", "user.name=Test",
+                            "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false",
+                            "commit", "-qm", "base", "--allow-empty"], check=True)
+            subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q",
+                            "--detach", str(linked)], check=True)
+            cwd = linked / "src"
+            cwd.mkdir()
+            tid = TK.create(home, vault, "alpha", title="active")
+            TK.create(home, vault, "src", title="foreign")
+            proc = run_cli(["checkpoint", "--task", tid, "--verified", "suite green",
+                            "--next", "check parity", "--status", "doing"], "", home, vault)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+
+            def start(path):
+                result = run_cli(["hook-session-start"], {"cwd": str(path)}, home, vault)
+                return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+
+            self.assertIn("check parity", start(repo))
+            self.assertEqual(start(cwd), start(repo))
+            self.assertNotIn("foreign", start(cwd))
+            self.assertIn("suite green", start(cwd))
+            named = run_cli(["hook-session-start"], {"session_name": tid, "cwd": "/tmp"},
+                            home, vault)
+            self.assertEqual(json.loads(named.stdout)["hookSpecificOutput"]["additionalContext"],
+                             start(repo))
+            proc = run_cli(["checkpoint", "--task", tid, "--verified", "ok",
+                            "--next", "retry", "--status", "blocked"], "", home, vault)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("suite green", start(cwd))
+            self.assertEqual(_load("cwdmap").project_at({"s": [("1", str(cwd))]}, "s", "2", ""), "alpha")
+            TK.set_status(vault, tid, "done")
+            self.assertEqual(start(cwd), "")
+            resumed = run_cli(["resume", tid], "", home, vault)
+            self.assertIn("[done]", resumed.stdout)
+            self.assertIn("check parity", resumed.stdout)
+
+    def test_checkpoint_rejects_missing_task_and_ambiguous_id(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            home, vault = Path(d) / "h", Path(d) / "v"
+            tid = TK.create(home, vault, "alpha", title="active")
+            page = TK.path_for(vault, tid)
+            original = page.read_bytes()
+            page.with_name(tid + "-copy.md").write_bytes(original)
+            for name in (tid, "T-9999", "*"):
+                proc = run_cli(["checkpoint", "--task", name, "--verified", "x",
+                                "--next", "y"], "", home, vault)
+                self.assertNotEqual(proc.returncode, 0)
+            self.assertEqual(page.read_bytes(), original)
+            self.assertFalse(TK.path_for(vault, "T-9999").exists())
+
     def test_session_start_autobinds_when_name_is_a_task_id(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             home, vault = Path(d) / "h", Path(d) / "v"
@@ -116,7 +202,7 @@ class HooksTest(unittest.TestCase):
             self.assertEqual(proc.returncode, 0)
             context = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
             self.assertTrue(context)
-            self.assertLessEqual(len(context), 1000)
+            self.assertLessEqual(len(context), 480)
 
     def test_session_start_injects_only_the_cwd_project(self) -> None:
         with tempfile.TemporaryDirectory() as d:
@@ -175,7 +261,7 @@ class HooksTest(unittest.TestCase):
     def test_mapped_worktree_name_is_stored_and_injected_as_its_target(self) -> None:
         """A mapped worktree name must resolve to the project it maps to.
 
-        claude-mem reports worktrees as 'ui-skills/2026-06-27-adcker4' and the
+        Historical data reports worktrees as 'ui-skills/2026-06-27-adcker4' and the
         mapping folds them onto 'ui-skills'. A task stored under the raw
         worktree path belongs to a project page that does not exist.
         """
@@ -205,7 +291,9 @@ class HooksTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             home, vault = Path(d) / "h", Path(d) / "v"
             tid = TK.create(home, vault, "alpha", title="t")
+            TK.checkpoint(vault, tid, "private result", "private next check")
             proc = run_cli(["hook-session-start"], {"session_id": "s1"}, home, vault)
+            self.assertNotIn("private", proc.stdout)
             self.assertEqual(proc.returncode, 0)
             context = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
             self.assertIn(tid, context)
@@ -225,19 +313,24 @@ class HooksTest(unittest.TestCase):
                 proc = run_cli([command], "not json at all", home, vault)
                 self.assertEqual(proc.returncode, 0, command)
 
+    @mock.patch.object(SN, "_free_bytes", lambda path: 100 * SN.GB)
     def test_snapshot_rotates_and_restores(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             home, vault, dest = Path(d) / "h", Path(d) / "v", Path(d) / "backups"
             vault.mkdir(parents=True)
-            (vault / "index.md").write_text("원본\n", encoding="utf-8")
+            (vault / "note.md").write_text("원본\n", encoding="utf-8")
+            (vault / "index.md").write_text("generated", encoding="utf-8")
             home.mkdir(parents=True)
+            ST.append_json(home / "lessons.ndjson", {"lesson": "keep"})
             ST.append_json(home / "events.ndjson", {"event_id": "e1"})
-            out = SN.run(vault, home, dest, keep=2, label="run0")
-            self.assertEqual((out / "vault" / "index.md").read_text(encoding="utf-8"), "원본\n")
-            self.assertTrue((out / "home" / "events.ndjson").exists())
-            for i in range(1, 5):
-                SN.run(vault, home, dest, keep=2, label=f"run{i}")
-            self.assertLessEqual(len(list(dest.iterdir())), 2)
+            for i in range(5):
+                out = SN.run(vault, home, dest, keep=2, label=f"run{i}")
+                self.assertEqual((out / "vault" / "note.md").read_text(encoding="utf-8"), "원본\n")
+                self.assertEqual((out / "home" / "lessons.ndjson").read_bytes(),
+                                 (home / "lessons.ndjson").read_bytes())
+                self.assertFalse((out / "vault" / "index.md").exists())
+                self.assertFalse((out / "home" / "events.ndjson").exists())
+            self.assertEqual({p.name for p in dest.iterdir()}, {"run3", "run4"})
 
 
 DOCTOR = Path(__file__).parents[1] / "scripts" / "agent_tooling_doctor.py"
@@ -326,7 +419,6 @@ class HookFailureIsDiscoverableTest(unittest.TestCase):
             with mock.patch.object(doc, "LLMWIKI_STATE", home), \
                  mock.patch.object(doc, "LLMWIKI_ERRLOG", log), \
                  mock.patch.object(doc, "LLMWIKI_PLIST", missing), \
-                 mock.patch.object(doc, "CLAUDE_MEM_DB", missing), \
                  mock.patch.dict(os.environ, {}, clear=False):
                 os.environ.pop("LLMWIKI_VAULT", None)
                 rows = doc.check_llmwiki_capture(Path(d))
@@ -362,7 +454,7 @@ NIGHTLY_PLIST = (Path(__file__).parents[1] / "configs" / "llmwiki"
 
 
 class NightlyChainTest(unittest.TestCase):
-    """The nightly job is ingest, compile, snapshot. The snapshot is the only
+    """The nightly job is ingest, compile, snapshot, archive-sync. The snapshot is the only
     copy of what exists nowhere but the vault, and under a bare `set -e` a
     failing compile ended the run before it. One damaged hand-edited page could
     stop every backup from that night on, silently."""
@@ -399,14 +491,110 @@ class NightlyChainTest(unittest.TestCase):
     def test_snapshot_runs_even_when_ingest_fails(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             code, ran = self._run(d, "ingest")
-            self.assertEqual(ran, ["ingest", "compile", "snapshot"])
+            self.assertEqual(ran, ["ingest", "compile", "snapshot", "archive-sync"])
             self.assertNotEqual(code, 0)
 
     def test_a_clean_night_exits_zero(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             code, ran = self._run(d, "nothing")
-            self.assertEqual(ran, ["ingest", "compile", "snapshot"])
+            self.assertEqual(ran, ["ingest", "compile", "snapshot", "archive-sync"])
             self.assertEqual(code, 0)
+
+
+class OptionalWorkspaceTest(unittest.TestCase):
+    def test_session_wrapper_respects_opt_in_and_isolation(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            cli = home / ".local/bin/agent-workspace"
+            cli.parent.mkdir(parents=True)
+            cli.write_text('import sys\nprint("workspace " + sys.stdin.read())\n')
+            env = dict(os.environ, HOME=d, XDG_STATE_HOME=d, DOTFILES_DIR=str(ROOT),
+                       LLMWIKI_PYTHON_CANDIDATES=sys.executable)
+            env.pop("LLMWIKI_HOME", None)
+            env.pop("LLMWIKI_VAULT", None)
+            def run():
+                return subprocess.check_output(
+                    ["sh", str(ROOT/"configs/llmwiki/hook-session-start.sh")],
+                    input="{}", text=True, env=env).strip()
+            if not _has_tomllib():
+                # The wrapper exits before dispatch when no interpreter qualifies.
+                self.assertEqual(run(), "")
+                log = (home / "llmwiki/hook-errors.log").read_text()
+                self.assertIn("no python3 with tomllib", log)
+                return
+            self.assertIn("hookSpecificOutput", run())
+            flag = home / ".local/share/agent-workspace/session-start"
+            flag.parent.mkdir(parents=True)
+            flag.touch()
+            self.assertEqual(run(), "workspace {}")
+            cli.write_text("raise SystemExit(1)\n")
+            self.assertIn("hookSpecificOutput", run())
+            cli.write_text('print("workspace")\n')
+            env["LLMWIKI_HOME"] = str(home / "other")
+            self.assertIn("hookSpecificOutput", run())
+
+
+class PromptContextTest(unittest.TestCase):
+    @requires_tomllib
+    def test_opt_in_keeps_the_cwd_record_and_never_blocks(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            cli = home / ".local/bin/agent-workspace"
+            cli.parent.mkdir(parents=True)
+            cli.write_text('import sys\nprint("context " + sys.stdin.read())\n')
+            env = dict(os.environ, HOME=d, XDG_STATE_HOME=str(home / "state"), DOTFILES_DIR=str(ROOT),
+                       LLMWIKI_PYTHON_CANDIDATES=sys.executable)
+            env.pop("LLMWIKI_HOME", None)
+            env.pop("LLMWIKI_VAULT", None)
+            store = home / ".local/share/llmwiki/cwd.ndjson"
+
+            def run(sid):
+                payload = json.dumps({"session_id": sid, "cwd": "/w", "prompt": "한글 'quote' %s \\n"})
+                result = subprocess.run(["sh", str(ROOT / "configs/llmwiki/hook-user-prompt.sh")],
+                                        input=payload, text=True, env=env, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f'"{sid}"', store.read_text())
+                return result.stdout.strip(), payload
+
+            self.assertEqual(run("s1")[0], "")
+            flag = home / ".local/share/agent-workspace/prompt-context"
+            flag.parent.mkdir(parents=True)
+            flag.touch()
+            out, payload = run("s2")
+            self.assertEqual(out, "context " + payload)
+            cli.write_text('import sys\nsys.exit("broken")\n')
+            self.assertEqual(run("s3")[0], "")
+            self.assertIn("broken", (home / "state/llmwiki/hook-errors.log").read_text())
+            flag.unlink()
+            cli.write_text('print("context")\n')
+            self.assertEqual(run("s4")[0], "")
+
+
+class WorkspaceOwnershipTest(unittest.TestCase):
+    def test_only_opted_in_store_skips_native_scans(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            native = _load("native_ingest")
+            with mock.patch.object(native, "_claude_session_files",return_value=[]) as scan:
+                native.run(home, codex_root=home/"empty")
+                self.assertTrue(scan.called)
+                scan.reset_mock()
+                (home/"workspace-owner").write_text(str(home/"external"))
+                native.run(home, codex_root=home/"empty")
+                scan.assert_not_called()
+
+    def test_prompt_changes_go_to_owner(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            other = home/"external"
+            other.mkdir()
+            (other/"capture.json").write_text("{}")
+            (home/"workspace-owner").write_text(str(other))
+            cwdmap = _load("cwdmap")
+            self.assertTrue(cwdmap.record(home, "s1", "/one", "now"))
+            self.assertFalse(cwdmap.record(home, "s1", "/one", "now"))
+            self.assertFalse((home/"cwd.ndjson").exists())
+            self.assertTrue((other/"cwd.ndjson").exists())
 
 
 if __name__ == "__main__":

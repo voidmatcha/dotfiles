@@ -72,6 +72,9 @@ def create(home: Path, vault: Path, project: str, title: str | None = None,
     # the identity that carries no configuration.
     project = cfg.project_id(project) if cfg is not None else config.safe_slug(project)
     task_id = store.next_task_id(home / "state.json")
+    # A restored vault or a manually numbered page can be ahead of state.json.
+    while path_for(vault, task_id).exists():
+        task_id = store.next_task_id(home / "state.json")
     meta = {
         "type": "task", "id": task_id, "title": title, "project": project,
         "status": "doing" if bind_session else "queued", "priority": 2, "blocked_by": "",
@@ -115,6 +118,41 @@ def dismiss(home: Path, session_ids: list[str]) -> int:
             "session_id": session_id, "task_id": None, "dismissed": True, "at": _now(),
         })
     return len(session_ids)
+
+
+def read_task(vault: Path, task_id: str) -> tuple[Path, dict, str]:
+    if not re.fullmatch(r"T-\d{4,}", task_id):
+        raise ValueError("Invalid task ID")
+    pages = [p for p in (vault / "tasks").glob(f"{task_id}*.md")
+             if p.stem == task_id or p.stem.startswith(task_id + "-")]
+    if len(pages) != 1 or pages[0].is_symlink():
+        raise ValueError(f"Expected one task page for {task_id}")
+    page = pages[0]
+    meta, body = vaultio.read_page(page)
+    if meta.get("id") != task_id or meta.get("type") != "task":
+        raise ValueError("Task metadata mismatch")
+    return page, meta, body
+
+
+def checkpoint(vault: Path, task_id: str, verified: str, next_step: str,
+               status: str | None = None, blocked_by: str = "") -> None:
+    page, meta, body = read_task(vault, task_id)
+    if not verified.strip() or not next_step.strip():
+        raise ValueError("Supply both the verified result and next step")
+    meta.update(verified=" ".join(verified.split()), next_step=" ".join(next_step.split()),
+                checkpoint_at=_now(), updated=date.today().isoformat())
+    if status:
+        meta["status"] = status
+    if meta.get("status") == "blocked":
+        reason = blocked_by.strip() or str(meta.get("blocked_by", "")).strip()
+        if not reason:
+            raise ValueError("Supply --blocked-by for a blocked task")
+        meta["blocked_by"] = reason
+    elif blocked_by:
+        raise ValueError("--blocked-by requires blocked status")
+    elif status:
+        meta["blocked_by"] = ""
+    vaultio.write_page(page, meta, body)
 
 
 def set_status(vault: Path, task_id: str, status: str) -> None:

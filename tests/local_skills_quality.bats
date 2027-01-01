@@ -17,8 +17,14 @@ teardown() {
   [ -f "$REPO_ROOT/plugins/local-skills/quarantine/asset-improver/SKILL.md" ]
 }
 
+@test "project tracking stays local without a published gist helper" {
+  [ ! -e "$REPO_ROOT/plugins/local-skills/skills/project-gist" ]
+  grep -q 'agent-workspace' "$REPO_ROOT/plugins/local-skills/skills/bench-protocol/SKILL.md"
+  ! grep -Fq 'project-gist' "$REPO_ROOT/configs/AGENTS.md"
+}
+
 @test "bundled executable skills document cwd-independent script resolution" {
-  for skill in context-check session-feedback-audit worktree-open project-gist; do
+  for skill in context-check worktree-open; do
     file="$REPO_ROOT/plugins/local-skills/skills/$skill/SKILL.md"
     grep -q 'SKILL_DIR=' "$file"
     ! grep -Eq 'python3 (plugins/local-skills|scripts/)' "$file"
@@ -29,16 +35,14 @@ teardown() {
   cd "$TMPDIR_TEST"
   for script in \
     "$REPO_ROOT/plugins/local-skills/skills/context-check/scripts/context_check.py" \
-    "$REPO_ROOT/plugins/local-skills/skills/session-feedback-audit/scripts/analyze_session_feedback_jsonl.py" \
-    "$REPO_ROOT/plugins/local-skills/skills/worktree-open/scripts/worktree_open.py" \
-    "$REPO_ROOT/plugins/local-skills/skills/project-gist/scripts/project_gist.py"; do
+    "$REPO_ROOT/plugins/local-skills/skills/worktree-open/scripts/worktree_open.py"; do
     run python3 "$script" --help
     [ "$status" -eq 0 ]
   done
 }
 
 @test "dotfiles-backed skills use an explicit repo root instead of caller cwd" {
-  for skill in agent-reap agent-usage-audit dotfiles-verify source-provenance work-scope-guard; do
+  for skill in agent-usage-audit dotfiles-sync source-provenance; do
     file="$REPO_ROOT/plugins/local-skills/skills/$skill/SKILL.md"
     grep -q 'DOTFILES_DIR=' "$file"
     ! grep -Eq "[\`]?python3 scripts/|[\`]?bash scripts/" "$file"
@@ -59,8 +63,7 @@ hangul = re.compile(r"[\u3131-\u318e\uac00-\ud7a3]")
 # job-watch uses the same vault. The design-note wikilink
 # ([[2026-08-15-채용-아카이빙-설계]]) and the view names ("관찰 중 / 지원 예정 /
 # 지원함") are Korean, so they are quoted as-is.
-allowed_trees = {"job-watch", "llmwiki-curate",
-                 "session-feedback-audit"}
+allowed_trees = {"job-watch", "llmwiki-curate"}
 
 for path in sorted((root / "skills").rglob("*")):
     if not path.is_file() or path.parts[-2:-1] == ("__pycache__",):
@@ -115,4 +118,92 @@ PY
     return 1
   fi
   grep -q 're-register' "$skill"
+}
+
+@test "bench protocol keeps contract checks lean and raw agent runs intact" {
+  skill="$REPO_ROOT/plugins/local-skills/skills/bench-protocol/SKILL.md"
+  pitfalls="$REPO_ROOT/plugins/local-skills/skills/bench-protocol/references/pitfalls.md"
+  grep -q 'Contract check' "$skill"
+  grep -q 'do not make unreviewed mutations ground truth' "$skill"
+  grep -q 'never replace the raw' "$pitfalls"
+  ! grep -q 'strict-majority stable predictions' "$pitfalls"
+}
+
+@test "local skills ship lean routing evals for ambiguous boundaries" {
+  evals="$REPO_ROOT/plugins/local-skills/evals"
+  [ "$(find "$evals" -mindepth 2 -maxdepth 2 -name prompt.md | wc -l | tr -d ' ')" -ge 3 ]
+  grep -Rq 'input_match: dotfiles-sync' "$evals/verify-without-sync/graders"
+  grep -Rq 'input_match: bench-protocol' "$evals/benchmark-not-fact-check/graders"
+  grep -Rq 'input_match: local-preview-server' "$evals/preview-not-editor/graders"
+  [ ! -d "$evals/results" ]
+}
+
+@test "Claude and Codex local-skill manifests advertise current capabilities" {
+  for manifest in \
+    "$REPO_ROOT/plugins/local-skills/.claude-plugin/plugin.json" \
+    "$REPO_ROOT/plugins/local-skills/.codex-plugin/plugin.json"; do
+    python3 - "$manifest" <<'PY'
+import json
+import sys
+
+manifest = json.load(open(sys.argv[1], encoding="utf-8"))
+description = manifest["description"]
+keywords = set(manifest["keywords"])
+assert "benchmarking" in description
+assert {"bench-protocol", "job-watch", "llmwiki-curate"} <= keywords
+assert "project-gist" not in keywords
+PY
+  done
+}
+
+@test "local-only Codex sync exposes contribution workflows with working references and leaves other skills alone" {
+  home="$TMPDIR_TEST/home"
+  target="$home/.codex/skills"
+  mkdir -p "$target/personal" "$TMPDIR_TEST/bin"
+  printf 'preserve' > "$target/personal/SKILL.md"
+  printf '#!/bin/sh\ntouch "$HOME/unwanted-fetch"\nexit 1\n' > "$TMPDIR_TEST/bin/curl"
+  chmod +x "$TMPDIR_TEST/bin/curl"
+  run env HOME="$home" CODEX_HOME="$home/.codex" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=false \
+    PATH="$TMPDIR_TEST/bin:/usr/bin:/bin" bash "$REPO_ROOT/scripts/skills.sh" codex --local-only
+  [ "$status" -eq 0 ]
+  [ ! -e "$home/unwanted-fetch" ]
+  [ "$(cat "$target/personal/SKILL.md")" = preserve ]
+  python3 - "$target" "$REPO_ROOT/plugins/local-skills" <<'PY'
+from pathlib import Path
+import json, re, sys
+target, plugin = map(Path, sys.argv[1:])
+for name in ("review-loop", "oss-pr", "oss-tutor"):
+    folder = target / name
+    assert folder.samefile(plugin / "skills" / name)
+    links = re.findall(r"\]\((references/[^)]+)\)", (folder / "SKILL.md").read_text())
+    assert links and all((folder / ref).is_file() for ref in links)
+    for tool in ("claude", "codex"):
+        assert name in json.loads((plugin / f".{tool}-plugin/plugin.json").read_text())["keywords"]
+PY
+}
+
+@test "dotfiles-sync keeps verification separate from applying changes" {
+  local skills="$REPO_ROOT/plugins/local-skills/skills"
+  local entry="$skills/dotfiles-sync/SKILL.md"
+  [ ! -e "$skills/dotfiles-verify" ]
+  run sed -n '/^## Verify only/,/^## Apply changes/p' "$entry"
+  [[ "$output" == *'verify.sh" --quick'* ]]
+  [[ "$output" == *'verify.sh" --full'* ]]
+  [[ "$output" == *'skill_drift.py'* ]]
+  [[ "$output" != *'update.sh'* ]]
+  run sed -n '/^## Apply changes/,$p' "$entry"
+  [[ "$output" == *'update.sh" --local-skills-only --check'* ]]
+  [[ "$output" == *'doctor.sh'* ]]
+}
+
+@test "UI checks are opt-in and resolve from the managed review skill" {
+  local skill="$REPO_ROOT/plugins/local-skills/skills/review-loop"
+  grep -Fq 'review-loop/references/ui-review.md' "$REPO_ROOT/configs/AGENTS.md"
+  grep -Fq '(references/ui-review.md)' "$skill/SKILL.md"
+  for ref in ui-stress-cases layout-stability design-decisions; do
+    grep -Fq "($ref.md)" "$skill/references/ui-review.md"
+    test -s "$skill/references/$ref.md"
+  done
+  grep -Fq 'scripts/ui-audit' "$skill/references/ui-review.md"
+  test -s "$REPO_ROOT/scripts/ui-audit/audit.mjs"
 }

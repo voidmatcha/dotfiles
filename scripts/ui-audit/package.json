@@ -1,0 +1,8 @@
+{
+  "name": "local-ui-audit",
+  "private": true,
+  "scripts": {
+    "audit": "node audit.mjs",
+    "test": "node audit.mjs --self-test"
+  }
+}

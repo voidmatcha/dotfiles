@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -62,6 +63,21 @@ def _strict_ok(text: str) -> bool:
     return True
 
 
+def _notes(vault: Path) -> list[Path]:
+    """Every Markdown note the vault owns.
+
+    tmp/ is pruned, not just filtered. It holds upstream clones and installed
+    packages whose Markdown nobody here can fix, and one such file is an error,
+    so it stopped compile every night from 2026-12-05 on.
+    """
+    found: list[Path] = []
+    for here, dirs, files in os.walk(vault):
+        top = Path(here) == vault
+        dirs[:] = [d for d in dirs if not d.startswith(".") and not (top and d == "tmp")]
+        found += [Path(here) / f for f in files if f.endswith(".md") and not f.startswith(".")]
+    return sorted(found)
+
+
 def run(home: Path, vault: Path, cfg) -> tuple[list[str], list[str]]:
     errors: list[str] = []
     warnings: list[str] = []
@@ -74,10 +90,8 @@ def run(home: Path, vault: Path, cfg) -> tuple[list[str], list[str]]:
     # or link target even when llmwiki does not generate it. Limiting the strict
     # pass to tasks/ and projects/ let malformed jobs, companies, and records
     # disappear from Bases while `llmwiki lint` still returned success.
-    for page in sorted(vault.rglob("*.md")):
+    for page in _notes(vault):
         rel_path = page.relative_to(vault)
-        if any(part.startswith(".") for part in rel_path.parts):
-            continue
         text = page.read_text(encoding="utf-8", errors="replace")
         if not _strict_ok(text):
             errors.append(f"{rel_path}: 프론트매터가 엄격 파서를 통과하지 못함")

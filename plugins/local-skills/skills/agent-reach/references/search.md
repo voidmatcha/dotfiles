@@ -2,7 +2,9 @@
 
 Use for current public web evidence, especially when local repo search cannot answer the question.
 
-## Exa via mcporter
+## Optional Exa via mcporter
+
+Use these examples only if the bridge and Exa are configured. Prefer an exposed search tool when available.
 
 ```bash
 mcporter call 'exa.web_search_exa(query: "query", numResults: 5)'

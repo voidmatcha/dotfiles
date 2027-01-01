@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 _HERE = Path(__file__).parent
-TASK_NAME = re.compile(r"^T-\d{4}$")
+TASK_NAME = re.compile(r"^T-\d{4,}$")
 
 # The event names configs/llmwiki/hook-*.sh already writes into the log. Keeping
 # them identical means one grep answers "is the hook working", whether the
@@ -47,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
     init_p = sub.add_parser("init", help="vault 생성")
     init_p.add_argument("--force", action="store_true")
 
-    sub.add_parser("ingest", help="세션 로그 증분 임포트 (native + 남은 claude-mem 이력)")
+    sub.add_parser("ingest", help="Claude·Codex 세션 로그 증분 임포트")
     sub.add_parser("compile", help="이벤트에서 vault 뷰 재생성")
     sub.add_parser("lint")
     sub.add_parser("status")
@@ -57,10 +57,19 @@ def build_parser() -> argparse.ArgumentParser:
     new_p.add_argument("--title")
     new_p.add_argument("--bind")
 
+    checkpoint = sub.add_parser("checkpoint", help="Save verified progress and the next action")
+    sub.add_parser("resume", help="Read one task, including completed work").add_argument("task")
+    checkpoint.add_argument("--task", required=True)
+    checkpoint.add_argument("--blocked-by", default="")
+    checkpoint.add_argument("--verified", required=True)
+    checkpoint.add_argument("--next", dest="next_step", required=True)
+    statuses = ["queued", "doing", "blocked", "review", "done"]
+    checkpoint.add_argument("--status", choices=statuses)
+
     st_p = sub.add_parser("set-status")
     st_p.add_argument("--task", required=True)
     st_p.add_argument("--status", required=True,
-                      choices=["queued", "doing", "blocked", "review", "done"])
+                      choices=statuses)
 
     bind_p = sub.add_parser("bind")
     bind_p.add_argument("--session", required=True)
@@ -114,6 +123,21 @@ def build_parser() -> argparse.ArgumentParser:
     lib_rs = lib_sub.add_parser("resync", help="원본이 바뀐 노트를 재검토로 되돌린다")
     lib_rs.add_argument("slug")
 
+    dig_p = sub.add_parser("digest", help="세션 중요 정보 장기 보존과 정리 후보. 원본은 지우지 않는다")
+    dig_sub = dig_p.add_subparsers(dest="digest_cmd", required=True)
+    dig_build = dig_sub.add_parser("build", help="새로 생기거나 바뀐 세션을 요약하고 원본과 대조한다")
+    dig_build.add_argument("--force", action="store_true", help="바뀌지 않은 세션도 다시 읽어 대조한다")
+    dig_sub.add_parser("stats")
+    dig_cand = dig_sub.add_parser("candidates", help="정리해도 되는 원본 목록을 만든다")
+    dig_cand.add_argument("--days", type=int, default=90)
+    dig_find = dig_sub.add_parser("search")
+    dig_find.add_argument("query")
+    dig_find.add_argument("--project")
+    dig_find.add_argument("--limit", type=int, default=20)
+    dig_sub.add_parser("show").add_argument("key")
+
+    sub.add_parser("archive-sync", help="AgentsView 를 최신으로 맞춰 원본의 두 번째 사본으로 쓴다")
+
     snap_p = sub.add_parser("snapshot")
     snap_p.add_argument("--keep", type=int, default=14)
 
@@ -122,9 +146,8 @@ def build_parser() -> argparse.ArgumentParser:
     serve_p.add_argument("--refresh", type=int, default=60,
                          help="N초마다 ingest. 0이면 끔. vault 는 건드리지 않는다")
     serve_p.add_argument("--bind", default="127.0.0.1",
-                         help="기본은 localhost. 외부 노출은 tailscale serve 에 맡긴다")
+                         help="기본 주소는 127.0.0.1")
 
-    sub.add_parser("migrate-host", help="event_id 에 호스트 네임스페이스 부여")
     sub.add_parser("hook-session-start")
     sub.add_parser("hook-user-prompt")
     return p
@@ -147,7 +170,7 @@ def _project_at(cfg, payload: dict) -> str | None:
     cwd = str(payload.get("cwd") or "")
     if not cwd:
         return None
-    return cfg.project_id(Path(cwd).name)
+    return cfg.project_id(_load("config").project_from_cwd(cwd, cfg))
 
 
 def _hook_session_start(home: Path, vault: Path, cfg) -> None:
@@ -155,18 +178,29 @@ def _hook_session_start(home: Path, vault: Path, cfg) -> None:
     session_id = str(payload.get("session_id") or "")
     name = str(payload.get("session_name") or "")
     tasks = _load("tasks")
-    if session_id and TASK_NAME.match(name) and tasks.path_for(vault, name).exists():
-        tasks.bind(home, session_id, name)
     queries = _load("queries")
     # Spec 8.3 says to inject the open tasks "of that project". Without the
     # filter, project B tasks leak into a project A session and fill the 5-item
     # cap, bringing back through the injection path the mixing 8.2 blocked.
     # cfg goes to list_open too, so tasks stored before identity was
     # canonicalized are normalized on read instead of silently missing the cwd.
-    context = queries.brief(
-        queries.list_open(vault, project=_project_at(cfg, payload), cfg=cfg),
-        max_chars=1000,
-    )
+    # Explicit task names are also useful in scratch sessions outside Git.
+    if TASK_NAME.fullmatch(name):
+        try:
+            _, meta, _ = tasks.read_task(vault, name)
+        except ValueError:
+            rows = []
+        else:
+            rows = [meta] if meta.get("status") in queries.OPEN_STATUSES else []
+            if session_id and rows and tasks._current(home, session_id) != name:
+                tasks.bind(home, session_id, name)
+    else:
+        project = _project_at(cfg, payload)
+        rows = queries.list_open(vault, project=project, cfg=cfg)
+        if project is None:
+            # Preserve the legacy title list without exposing project checkpoints.
+            rows = [{k: r[k] for k in ("id", "title", "status") if k in r} for r in rows]
+    context = queries.brief(rows, max_chars=480)
     print(json.dumps(
         {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": context}},
         ensure_ascii=False,
@@ -229,6 +263,36 @@ def log_hook_failure(command: str, exc: BaseException) -> None:
         pass
 
 
+def _retention():
+    # Worker processes import it by name, so it cannot go through _load.
+    from scripts.llmwiki import retention
+
+    return retention
+
+
+def _digest(args, home: Path) -> int:
+    retention = _retention()
+    if args.digest_cmd == "build":
+        result = retention.build(home, force=args.force)
+        print(json.dumps(result))
+        return 1 if result.get("errors") else 0
+    if args.digest_cmd == "stats":
+        print(json.dumps(retention.stats(home), ensure_ascii=False, indent=2))
+    elif args.digest_cmd == "candidates":
+        print(json.dumps(retention.candidates(home, args.days), ensure_ascii=False, indent=2))
+    elif args.digest_cmd == "search":
+        for hit in retention.search(home, args.query, args.project, args.limit):
+            print(f"{hit['ended']}  {hit['importance']:<6} {hit['project']}  {hit['key']}\n"
+                  f"    {hit['field']}:{hit['line']}  {hit['text']}")
+    else:
+        record = retention.load_index(home).get(args.key)
+        if not record or "digest" not in record:
+            print(f"요약이 없다: {args.key}", file=sys.stderr)
+            return 1
+        print(json.dumps(retention.read_digest(home / record["digest"]), ensure_ascii=False, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     config = _load("config")
@@ -252,23 +316,23 @@ def main(argv: list[str] | None = None) -> int:
         _load("webview").serve(home, vault, cfg, args.bind, args.port, args.refresh)
         return 0
 
-    if args.command == "migrate-host":
-        print(_load("migrate").namespace_events(home))
-        return 0
-
     if args.command == "init":
         print(_load("scaffold").init(vault, home, args.force))
         return 0
 
     if args.command == "ingest":
-        result: dict = {}
-        db = Path.home() / ".claude-mem" / "claude-mem.db"
-        # Live capture first, so a legacy claude-mem failure cannot skip it.
-        result["native"] = _load("native_ingest").run(home)
-        if db.exists():
-            result["claude-mem"] = _load("ingest").run(home, db)
-        print(result)
-        return 0
+        print({"native": _load("native_ingest").run(home)})
+        result = _retention().build(home)
+        print({"digest": result})
+        return 1 if result.get("errors") else 0
+
+    if args.command == "archive-sync":
+        ok, detail = _retention().sync_archive()
+        print(f"archive-sync: {detail}", file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+
+    if args.command == "digest":
+        return _digest(args, home)
 
     if args.command in ("lint", "compile"):
         # Running the first compile without config.toml creates junk pages named
@@ -279,6 +343,13 @@ def main(argv: list[str] | None = None) -> int:
                   file=sys.stderr)
             return 1
         errors, warnings = _load("linter").run(home, vault, cfg)
+        if args.command == "lint":
+            try:
+                checked = _load("evidence").verify(vault)
+                if checked:
+                    print(f"verified {checked} evidence files")
+            except (OSError, ValueError) as exc:
+                errors.append(str(exc))
         for w in warnings:
             print(f"warn: {w}")
         if errors:
@@ -306,6 +377,25 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "new":
         print(tasks.create(home, vault, args.project, args.title, args.bind, cfg=cfg))
+        return 0
+    if args.command == "resume":
+        try:
+            page, meta, _ = tasks.read_task(vault, args.task)
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        print(queries.brief([meta], max_chars=480))
+        print(page)
+        return 0
+    if args.command == "checkpoint":
+        try:
+            with _load("store").lock_file(home / "task-edits"):
+                tasks.checkpoint(vault, args.task, args.verified, args.next_step, args.status,
+                                 args.blocked_by)
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        print(args.task)
         return 0
     if args.command == "set-status":
         tasks.set_status(vault, args.task, args.status)
@@ -404,7 +494,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "snapshot":
         dest = home / "snapshots"
-        print(_load("snapshot").run(vault, home, dest, keep=args.keep))
+        target = _load("snapshot").run(vault, home, dest, keep=args.keep)
+        if target is None:
+            return 1
+        print(target)
         return 0
 
     print(f"not implemented: {args.command}", file=sys.stderr)

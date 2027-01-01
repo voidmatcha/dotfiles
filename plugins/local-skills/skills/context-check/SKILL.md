@@ -21,14 +21,13 @@ historical feedback or mutate session state by itself.
    - **continue** — same task, cache/context still healthy enough.
    - **compact** — same task, useful context must be preserved, but cache/context pressure is high.
    - **clear** — new/disposable task or stale context is more harmful than useful.
-   - **handover** — switch tool/model/tab, recover from poisoned context, or move work to a fresh agent tab via an Orca handoff (`orca-cli`).
+   - **handover** — switch tool/model/tab, recover from poisoned context, or move work to a fresh session with a saved checkpoint.
 
 ## Policy
 
 - Prefer same-session continuation while cache is warm and context is not bloated.
 - Prefer `/compact` when the same task must continue and important context would be lost by clearing.
 - Prefer `/clear` when the task is disposable, done, or a fresh branch would be cleaner than preserving history.
-- Prefer an Orca handoff (`orca-cli`) only when a fresh agent surface is valuable: Claude ↔ Codex transfer, tab/session closure, stuck/poisoned context, or long-running handoff.
 - Never auto-run `/clear`, `/compact`, or a handoff from the hook; surface the recommendation and let the active agent/user apply it.
 
 ## Tool priority

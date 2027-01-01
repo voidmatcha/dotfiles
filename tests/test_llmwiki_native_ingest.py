@@ -5,6 +5,7 @@ import fcntl
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -120,6 +121,21 @@ class ClaudeEventTest(unittest.TestCase):
 
 
 class CodexEventTest(unittest.TestCase):
+    def test_both_harnesses_use_repo_identity_and_honor_explicit_mapping(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d) / "alpha"
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            cwd = repo / "nested"
+            cwd.mkdir()
+            cfg = NI.config.Config(mapping={"nested": "pinned"})
+            for parse, rows in [(NI.codex_event, codex_session_rows("s1", str(cwd), "q")),
+                                (NI.claude_event, claude_session_rows(str(cwd), "q"))]:
+                path = Path(d) / "example.jsonl"
+                _write_jsonl(path, rows, OLD_MTIME)
+                self.assertEqual(parse(path, HOST)["project"], "alpha")
+                self.assertEqual(cfg.project_id(parse(path, HOST, cfg)["project"]), "pinned")
+
+
     def test_extracts_session_id_project_and_request(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "rollout-1.jsonl"

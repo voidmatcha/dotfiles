@@ -407,26 +407,11 @@ legacy_secret_names() {
   done | sort -u
 }
 
-linkedin_session_present() {
-  local profile_dir="$HOME/.linkedin-mcp/profile"
-  [ -d "$profile_dir" ] && [ -n "$(ls -A "$profile_dir" 2>/dev/null)" ]
-}
-
 reddit_session_present() {
   [ -f "$HOME/.config/rdt-cli/credential.json" ]
 }
 
 social_session_status() {
-  if command -v uvx >/dev/null 2>&1; then
-    if linkedin_session_present; then
-      printf '%-30s %s\n' "linkedin-session" "profile present"
-    else
-      printf '%-30s %s\n' "linkedin-session" "login required"
-    fi
-  else
-    printf '%-30s %s\n' "linkedin-session" "client unavailable"
-  fi
-
   if command -v twitter >/dev/null 2>&1; then
     printf '%-30s %s\n' "twitter-session" "browser-managed"
   else
@@ -477,7 +462,6 @@ auth_catalog() {
     "codex" "native-oauth" "unscoped" "-" "codex-managed" \
     "git-https" "native" "unscoped" "-" "gh auth git-credential (github.com, gist); git-credential-osxkeychain (other hosts)" \
     "git-ssh" "native" "unscoped" "-" "$HOME/.ssh + macOS Keychain" \
-    "linkedin-session" "browser-session" "unscoped" "-" "$HOME/.linkedin-mcp/profile" \
     "twitter-session" "browser-session" "unscoped" "-" "signed-in local browser" \
     "reddit-session" "browser-session" "unscoped" "-" "$HOME/.config/rdt-cli/credential.json"
   printf '\ncustom-registry\t%s\n' "$CUSTOM_CREDENTIALS_FILE"
@@ -549,14 +533,6 @@ run_login() {
     atlassian-personal-ro|atlassian-work-ro)
       command -v codex >/dev/null 2>&1 || { warn "codex is not installed"; return 0; }
       codex mcp login "$target"
-      ;;
-    linkedin)
-      command -v uvx >/dev/null 2>&1 || { warn "uvx is not installed"; return 0; }
-      if linkedin_session_present; then
-        info "LinkedIn browser profile is already present; validity is checked on use"
-      else
-        uvx mcp-server-linkedin@latest --login
-      fi
       ;;
     twitter)
       command -v twitter >/dev/null 2>&1 || { warn "twitter is not installed"; return 0; }
@@ -634,7 +610,6 @@ setup_auth() {
       run_login figma
       run_login atlassian-personal-ro
       run_login atlassian-work-ro
-      run_login linkedin
       run_login twitter
       run_login reddit
       open_token_pages personal/work
@@ -660,7 +635,6 @@ setup_auth() {
       info "Store work collaboration tokens with: dotfiles-auth set work"
       ;;
     social)
-      run_login linkedin
       run_login twitter
       run_login reddit
       info "Browser sessions stay in provider-owned local profiles, not shell variables"

@@ -1,7 +1,7 @@
 {
   "name": "local-skills",
-  "version": "0.1.26",
-  "description": "Local skills bundle for dotfiles verification, usage audits, worktree code-server links, verified local preview servers, work-scope safety, context/cache pressure checks, source provenance, and runaway agent-process cleanup.",
+  "version": "0.1.61",
+  "description": "Local skills for dotfiles verification and sync, public research, debugging, benchmarking, change reviews, OSS contributions, tutoring, usage audits, code-server worktree links and local previews, vault curation, job tracking, provenance, and work-scope safety.",
   "author": {
     "name": "YONGJAE LEE",
     "url": "https://github.com/voidmatcha"
@@ -9,6 +9,9 @@
   "repository": "https://github.com/voidmatcha/dotfiles",
   "license": "MIT",
   "keywords": [
+    "review-loop",
+    "oss-pr",
+    "oss-tutor",
     "local-skills",
     "dotfiles",
     "claude-code",
@@ -18,7 +21,7 @@
     "developer-tools",
     "worktree",
     "code-server",
-    "tailscale",
+    "environment-port",
     "local-preview",
     "preview",
     "server",
@@ -38,18 +41,13 @@
     "verify-output",
     "claim-verification",
     "hallucination-check",
-    "premortem",
-    "pre-mortem",
-    "failure-analysis",
-    "risk-analysis",
-    "decision-review",
     "korean",
     "jsonl",
     "korean-writing",
-    "repeat-prevention",
-    "session-feedback-audit",
-    "session-log-audit",
-    "feedback-mining"
+    "bench-protocol",
+    "benchmark",
+    "job-watch",
+    "llmwiki-curate"
   ],
   "skills": "./skills/"
 }

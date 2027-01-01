@@ -70,9 +70,7 @@ sanitize_codex_shared_config() {
 # and the one-time hook-trust prompt records [hooks.state.*] hashes. Those
 # sections are machine-local by definition and must survive template
 # refreshes — a plain template copy silently uninstalls every CLI-added
-# plugin (e.g. ui-clone-skills@local, registered by the upstream installer
-# that claude.sh runs earlier in the same pipeline) and re-triggers every
-# hook-trust prompt.
+# plugin and re-triggers every hook-trust prompt.
 extract_machine_local_codex_sections() {
   local config_file="$1"
   [ -f "$config_file" ] || return 0
@@ -188,60 +186,6 @@ install_codex_agents_md() {
 }
 
 
-# claude-mem is retired (2026-09-11): scripts/claude.sh's RETIRED_PLUGINS /
-# RETIRED_MARKETPLACES arrays clean it up on the Claude side on any machine
-# that still has it installed, but that carries no knowledge of Codex's
-# ~/.codex/hooks.json. A machine that never re-runs after the plugin's own
-# uninstall keeps stale claude-mem hooks firing forever — they no longer point
-# at anything real, but Codex still runs them every session. Prune them here,
-# unconditionally and idempotently, using the same ownership marker the old
-# merge function used, so a clean machine costs nothing and a stale one heals
-# on the next `codex.sh` run.
-prune_retired_codex_hooks() {
-  local hooks_file="$CODEX_CONFIG_DIR/hooks.json"
-  [ -f "$hooks_file" ] || return 0
-
-  if $DRY_RUN; then
-    info "[dry-run] prune retired claude-mem Codex hooks from $hooks_file" >&2
-    return 0
-  fi
-
-  python3 - "$hooks_file" <<'PY'
-import json, sys
-from pathlib import Path
-
-hooks_path = Path(sys.argv[1])
-MARKER = "thedotmack/claude-mem"
-
-try:
-    raw = hooks_path.read_text().strip()
-    live = json.loads(raw) if raw else {}
-except ValueError:
-    # An unreadable file is left alone rather than risk clobbering other
-    # tools' hooks that happen to share it.
-    print("bad-hooks-file")
-    raise SystemExit(0)
-
-removed = 0
-for event, entries in list(live.get("hooks", {}).items()):
-    kept_groups = []
-    for group in entries:
-        keep = [h for h in group.get("hooks", [])
-                if MARKER not in str(h.get("command", ""))]
-        removed += len(group.get("hooks", [])) - len(keep)
-        if keep:
-            kept_groups.append({**group, "hooks": keep})
-    live["hooks"][event] = kept_groups
-
-if removed:
-    backup = hooks_path.with_suffix(".json.pre-claude-mem-removal")
-    if not backup.exists():
-        backup.write_text(hooks_path.read_text())
-    hooks_path.write_text(json.dumps(live, indent=2, ensure_ascii=False) + "\n")
-print(removed)
-PY
-}
-
 # llmwiki hooks. On the Claude side settings.json is a symlink into the repo, so
 # registering is the same as committing, but ~/.codex/hooks.json is a real file
 # shared with other tools such as ui-clone. It is not tracked by the repo, so
@@ -292,10 +236,7 @@ PY
 
 # The Claude-side pretool-guard. Codex sends the same PreToolUse payload as
 # Claude (tool_name "Bash", tool_input.command) and accepts the same deny
-# output, so one guard script serves both. Orca's status hooks are not written
-# here: Orca launches Codex with its own CODEX_HOME, installs its hooks there,
-# strips them from ~/.codex, and copies the remaining ~/.codex hooks (this
-# guard included) into that home.
+# output, so one guard script serves both.
 ensure_guard_codex_hook() {
   local hooks_file="$CODEX_CONFIG_DIR/hooks.json"
   local guard="$DOTFILES_DIR/configs/hooks/pretool-guard.sh"
@@ -341,6 +282,36 @@ print(added)
 PY
 }
 
+codex_standalone_home() {
+  local binary target
+  binary=$(command -v codex) || return 1
+  [ -L "$binary" ] || return 1
+  target=$(readlink "$binary") || return 1
+  case "$target" in
+    */packages/standalone/current/bin/codex)
+      printf '%s\n' "${target%/packages/standalone/current/bin/codex}"
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+upgrade_codex_standalone() {
+  local standalone_home="$1" installer binary_dir
+  installer=$(mktemp) || return 1
+  binary_dir=$(dirname "$(command -v codex)")
+  if ! download_verified "https://chatgpt.com/codex/install.sh" \
+      a1b306ce2341477eb7d1394055936020e2e1e2889ef02381b2265b57b37b991d "$installer"; then
+    rm -f "$installer"
+    return 1
+  fi
+  if ! CODEX_HOME="$standalone_home" CODEX_INSTALL_DIR="$binary_dir" \
+      CODEX_NON_INTERACTIVE=1 sh "$installer"; then
+    rm -f "$installer"
+    return 1
+  fi
+  rm -f "$installer"
+}
+
 if ! $DRY_RUN; then
   sanitize_codex_shared_config
 fi
@@ -351,12 +322,15 @@ if $DRY_RUN; then
   if command -v codex &>/dev/null; then
     info "[dry-run] codex --version"
     if $UPGRADE; then
-      info "[dry-run] would: npm install -g @openai/codex@latest"
+      if standalone_home=$(codex_standalone_home); then
+        info "[dry-run] would: update standalone Codex in $standalone_home"
+      else
+        info "[dry-run] would: npm install -g @openai/codex@latest"
+      fi
     fi
   else
     info "[dry-run] npm install -g @openai/codex@latest"
   fi
-  prune_retired_codex_hooks >/dev/null
   ensure_llmwiki_codex_hooks >/dev/null
   ensure_guard_codex_hook >/dev/null
   if [ -x "$DOTFILES_DIR/scripts/skills.sh" ]; then
@@ -374,7 +348,13 @@ if command -v codex &>/dev/null; then
   CODEX_VERSION=$(codex --version 2>/dev/null || echo "unknown")
   info "Found codex ${CODEX_VERSION}"
   if $UPGRADE; then
-    if command -v npm &>/dev/null; then
+    if standalone_home=$(codex_standalone_home); then
+      info "Upgrading standalone Codex CLI (--upgrade)..."
+      if ! upgrade_codex_standalone "$standalone_home"; then
+        warn "Standalone Codex CLI upgrade failed"
+        codex_upgrade_failed=1
+      fi
+    elif command -v npm &>/dev/null; then
       info "Upgrading Codex CLI (--upgrade)..."
       if ! npm install -g @openai/codex@latest; then
         warn "Codex CLI upgrade failed"
@@ -402,12 +382,6 @@ else
   fi
 fi
 
-pruned=$(prune_retired_codex_hooks || true)
-case "${pruned:-0}" in
-  0|"") : ;;
-  bad-hooks-file) warn "\$HOME/.codex/hooks.json unreadable — skipped retired-hook cleanup" ;;
-  *) info "removed $pruned retired claude-mem Codex hook(s)" ;;
-esac
 llmwiki_added=$(ensure_llmwiki_codex_hooks || true)
 [ "${llmwiki_added:-0}" = "0" ] || info "registered $llmwiki_added llmwiki hook(s) in Codex"
 guard_added=$(ensure_guard_codex_hook || true)

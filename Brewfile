@@ -3,7 +3,6 @@ tap "oven-sh/bun"
 
 # ── CLI tools ──
 brew "git"
-brew "git-filter-repo"           # surgical rewrites of git history (author, paths, etc.)
 brew "gh"
 brew "uv"                        # Astral's fast Python package/tool installer
 brew "pyright"                   # Python language server for Claude Code's pyright-lsp plugin
@@ -13,8 +12,6 @@ brew "curl"
 brew "wget"
 brew "jq"                       # JSON parser/filter
 brew "gettext"                  # envsubst — used by install.sh to render MCP template
-brew "tree"                     # directory tree viewer
-brew "htop"                     # system monitor (top replacement)
 brew "ripgrep"                  # fast grep replacement
 brew "fd"                       # friendlier find replacement
 brew "bat"                      # cat with syntax highlighting
@@ -25,7 +22,6 @@ brew "atuin"                    # SQLite-backed shell history with sync
 brew "direnv"                   # auto-load per-directory env from .envrc
 brew "zoxide"                   # smarter cd with directory learning
 brew "rtk"                      # CLI proxy for 60-90% LLM token savings
-brew "mkcert"
 brew "whisper-cpp"
 brew "vercel-cli"               # Vercel deployment CLI
 brew "postgresql@18"            # PostgreSQL database (pinned major; keg-only — link/PATH as needed)
@@ -40,13 +36,11 @@ brew "yt-dlp"                   # YouTube/Bilibili/1800+ sites — metadata + su
 brew "code-server"              # VS Code in browser (auto-launched via LaunchAgent)
 brew "docker"                   # docker CLI only (no Docker Desktop); colima below provides the engine
 brew "mas"                      # Mac App Store CLI
-brew "ast-grep"                 # structural code search/rewrite
 brew "awscli"                   # AWS CLI
 brew "colima"                   # container runtime for the docker CLI (no Docker Desktop)
 brew "docker-compose"           # compose plugin for the docker CLI
 brew "docker-buildx"            # buildx plugin (docker build) without Docker Desktop
 brew "docker-credential-helper" # docker-credential-osxkeychain for credsStore without Docker Desktop
-brew "dssim"                    # image similarity metric (visual diffing)
 brew "git-lfs"                  # Git Large File Storage
 brew "go"                       # Go toolchain
 brew "imagemagick"              # image conversion/manipulation
@@ -55,7 +49,6 @@ brew "python@3.12"              # Homebrew Python 3.12 (pyenv manages project Py
 brew "rust"                     # Rust toolchain
 brew "subversion"               # svn client
 brew "terminal-notifier"        # macOS notifications from the shell
-brew "vhs"                      # scripted terminal recordings
 
 
 # ── GUI apps (Cask) ──
@@ -64,18 +57,16 @@ cask "visual-studio-code"
 cask "slack"
 cask "notion"
 cask "obsidian"
-cask "microsoft-teams"
 cask "discord"
-cask "figma"
 cask "karabiner-elements"
 cask "rectangle"
-cask "cursor"
-cask "agentsview"                # local-first Claude/Codex session browser + usage analytics
-cask "zoom"
+
+# Preserve standalone T3 installs while keeping existing casks upgradeable.
+cask "t3-code" if (HOMEBREW_PREFIX/"Caskroom/t3-code").directory? || !File.directory?("/Applications/T3 Code (Beta).app")
+cask "t3-code-cli" if (HOMEBREW_PREFIX/"Caskroom/t3-code-cli").directory? || !File.executable?(File.expand_path("~/.local/bin/t3"))
+cask "agentsview"                # local session browser; backup copy of Claude/Codex sessions (llmwiki archive-sync)
 cask "keka"                     # file archiver
-cask "tailscale-app"            # private mesh VPN for remote access (cask renamed from "tailscale" in 2025)
-cask "gemini"                   # Gemini desktop app
-cask "microsoft-edge"
+cask "antigravity"               # Google Antigravity desktop app
 
 # ── VS Code extensions ──
 vscode "alefragnani.bookmarks"

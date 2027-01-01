@@ -13,13 +13,6 @@ CLAUDE_MARKETPLACE_NAME="dotfiles-local"
 CLAUDE_PLUGIN_ID="local-skills@$CLAUDE_MARKETPLACE_NAME"
 CLAUDE_KNOWN_MARKETPLACES_JSON="$HOME/.claude/plugins/known_marketplaces.json"
 CLAUDE_INSTALLED_PLUGINS_JSON="$HOME/.claude/plugins/installed_plugins.json"
-MATT_POCOCK_SKILLS_REF="${MATT_POCOCK_SKILLS_REF:-2bf70051928429983de3b5718d277150926f8c89}"
-GRILL_ME_SKILL_URL="https://raw.githubusercontent.com/mattpocock/skills/${MATT_POCOCK_SKILLS_REF}/skills/productivity/grill-me/SKILL.md"
-OPENAI_SKILLS_REF="${OPENAI_SKILLS_REF:-a8924c2a35cfa290458852c4fad17c9133054c2e}"
-FIGMA_IMPLEMENT_DESIGN_SKILL_URL="https://raw.githubusercontent.com/openai/skills/${OPENAI_SKILLS_REF}/skills/.curated/figma-implement-design/SKILL.md"
-ORCA_SKILLS_REF="${ORCA_SKILLS_REF:-f5d2ce5de7acc57a5fbabd95d9f7c26e9dfb8833}"
-ORCA_SKILLS=(orca-cli orchestration computer-use)
-AGENTS_SKILLS_DIR="$HOME/.agents/skills"
 RETIRED_WORKFLOW_SKILLS=(
   autopilot
   ralplan
@@ -37,19 +30,20 @@ RETIRED_LOCKED_SKILL_SOURCES=(
 
 usage() {
   cat <<'USAGE'
-Usage: scripts/skills.sh [all|claude|codex] [--dry-run] [--retire-only]
+Usage: scripts/skills.sh [all|claude|codex] [--dry-run] [--retire-only|--local-only]
 
-Installs repo-local skills through the local plugin/skills path and upstream
-standalone skills pinned for reproducibility:
-  claude  registers this repo as local-skills@dotfiles-local and installs upstream Claude skills
-  codex   symlinks plugins/local-skills/skills/* into ~/.codex/skills and installs upstream Codex skills
+Installs repo-local skills through the local plugin/skills path.
+  claude  registers this repo as local-skills@dotfiles-local
+  codex   symlinks plugins/local-skills/skills/* into ~/.codex/skills
   all     does both (default)
+  --local-only  sync bundled skills without retirement
   --retire-only  only retire obsolete workflow skills and the graphify package
 USAGE
 }
 
 mode="all"
 retire_only=false
+local_only=false
 while [ "$#" -gt 0 ]; do
   case "$1" in
     all|claude|codex)
@@ -58,6 +52,7 @@ while [ "$#" -gt 0 ]; do
     --dry-run)
       DRY_RUN=true
       ;;
+    --local-only) local_only=true ;;
     --retire-only)
       retire_only=true
       ;;
@@ -206,122 +201,6 @@ retire_legacy_graphify() {
   fi
 }
 
-install_upstream_skill_from_url() {
-  local tool_name="$1"
-  local skills_dir="$2"
-  local skill_name="$3"
-  local url="$4"
-  local dest="$skills_dir/$skill_name"
-  local tmp_file backup_dst
-
-  # Local skills win.
-  #
-  # If the name collides with a skill this repo owns, the upstream one is not
-  # installed. The install path below rm's the symlink and swaps in a directory,
-  # so without this guard a link pointing at a skill I wrote would disappear
-  # with no record of where it pointed. A local skill has its original in the
-  # repo and an upstream one can be re-downloaded at any time, so on a collision
-  # the side that must not be lost is the local one.
-  if [ -d "$LOCAL_SKILLS_DIR/$skill_name" ]; then
-    warn "skipping upstream $tool_name skill '$skill_name': this repo owns a local skill with that name"
-    return 0
-  fi
-
-  if $DRY_RUN; then
-    info "[dry-run] install upstream $tool_name skill $skill_name from $url -> $dest"
-    return 0
-  fi
-
-  # Record where the symlink pointed before deleting it. The guard above already
-  # blocked local skills, but a link made by hand still reaches this point.
-  if [ -L "$dest" ]; then
-    warn "replacing symlink $dest -> $(readlink "$dest" 2>/dev/null || printf '?')"
-  fi
-
-  ensure_dir "$skills_dir"
-  tmp_file="$(mktemp)"
-  if ! curl -fsSL "$url" -o "$tmp_file"; then
-    rm -f "$tmp_file"
-    warn "Failed upstream $tool_name skill download: $skill_name ($url)"
-    return 1
-  fi
-
-  if ! grep -q '^name: '"$skill_name"'$' "$tmp_file"; then
-    rm -f "$tmp_file"
-    warn "Downloaded upstream skill has unexpected name; skipping: $skill_name"
-    return 1
-  fi
-
-  if [ -L "$dest" ]; then
-    rm "$dest"
-    mkdir -p "$dest"
-  elif [ -e "$dest" ] && [ ! -d "$dest" ]; then
-    backup_dst="$(next_backup_path "$dest")"
-    warn "Backing up $dest -> $backup_dst"
-    mv "$dest" "$backup_dst"
-    mkdir -p "$dest"
-  else
-    mkdir -p "$dest"
-  fi
-
-  # Never drop local edits silently. In a normal install $dest is a directory,
-  # so the backup branch above is not taken; look once more at file level here.
-  # If the content is identical nothing happens, so the mtime does not move.
-  if [ -f "$dest/SKILL.md" ]; then
-    if cmp -s "$dest/SKILL.md" "$tmp_file"; then
-      rm -f "$tmp_file"
-      info "Upstream $tool_name skill already current: $skill_name"
-      return 0
-    fi
-    backup_dst="$(next_backup_path "$dest/SKILL.md")"
-    warn "Local edits found in $skill_name; backing up -> $backup_dst"
-    cp "$dest/SKILL.md" "$backup_dst"
-  fi
-
-  mv "$tmp_file" "$dest/SKILL.md"
-  info "Installed upstream $tool_name skill: $skill_name -> $dest"
-}
-
-# Orca's skills live once in the shared ~/.agents/skills root, which Codex reads
-# directly; Claude reaches them through a relative symlink in ~/.claude/skills.
-install_shared_orca_skills() {
-  local name
-  for name in "${ORCA_SKILLS[@]}"; do
-    install_upstream_skill_from_url "shared" "$AGENTS_SKILLS_DIR" "$name" \
-      "https://raw.githubusercontent.com/stablyai/orca/${ORCA_SKILLS_REF}/skills/${name}/SKILL.md" || true
-  done
-}
-
-link_claude_orca_skills() {
-  local name link
-  for name in "${ORCA_SKILLS[@]}"; do
-    link="$HOME/.claude/skills/$name"
-    [ -f "$AGENTS_SKILLS_DIR/$name/SKILL.md" ] || continue
-    if [ -e "$link" ] && [ ! -L "$link" ]; then
-      warn "keeping existing Claude skill directory $link (not linking shared Orca skill)"
-      continue
-    fi
-    if $DRY_RUN; then
-      info "[dry-run] link Claude skill $link -> ../../.agents/skills/$name"
-      continue
-    fi
-    ensure_dir "$HOME/.claude/skills"
-    ln -sfn "../../.agents/skills/$name" "$link"
-  done
-}
-
-install_claude_upstream_skills() {
-  install_upstream_skill_from_url "Claude" "$HOME/.claude/skills" "grill-me" "$GRILL_ME_SKILL_URL"
-  install_shared_orca_skills
-  link_claude_orca_skills
-}
-
-install_codex_upstream_skills() {
-  install_upstream_skill_from_url "Codex" "$CODEX_CONFIG_DIR/skills" "grill-me" "$GRILL_ME_SKILL_URL"
-  install_upstream_skill_from_url "Codex" "$CODEX_CONFIG_DIR/skills" "figma-implement-design" "$FIGMA_IMPLEMENT_DESIGN_SKILL_URL"
-  install_shared_orca_skills
-}
-
 install_codex_local_skills() {
   local skills_dir="$CODEX_CONFIG_DIR/skills"
   local skill_dir skill_name dest backup_dst existing_link target
@@ -359,6 +238,9 @@ install_codex_local_skills() {
       continue
     fi
 
+    if [ -L "$dest" ] && [ "$dest" -ef "$skill_dir" ]; then
+      continue
+    fi
     if [ -e "$dest" ] && [ ! -L "$dest" ]; then
       backup_dst="$(next_backup_path "$dest")"
       warn "Backing up $dest -> $backup_dst"
@@ -587,24 +469,24 @@ install_claude_local_plugin() {
   return "$failed"
 }
 
+if $local_only; then
+  if $retire_only; then
+    warn "--local-only and --retire-only are mutually exclusive"
+    exit 2
+  fi
+  if [ "$mode" != codex ]; then install_claude_local_plugin; fi
+  if [ "$mode" != claude ]; then install_codex_local_skills; fi
+  exit 0
+fi
+
 retire_workflow_skills
 retire_workflow_skill_metadata
 retire_legacy_graphify
 $retire_only && exit 0
 
-case "$mode" in
-  all)
-    install_claude_upstream_skills
-    install_claude_local_plugin
-    install_codex_upstream_skills
-    install_codex_local_skills
-    ;;
-  claude)
-    install_claude_upstream_skills
-    install_claude_local_plugin
-    ;;
-  codex)
-    install_codex_upstream_skills
-    install_codex_local_skills
-    ;;
-esac
+if [ "$mode" != codex ]; then
+  install_claude_local_plugin
+fi
+if [ "$mode" != claude ]; then
+  install_codex_local_skills
+fi

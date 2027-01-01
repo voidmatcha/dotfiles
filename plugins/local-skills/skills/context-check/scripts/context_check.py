@@ -342,7 +342,7 @@ def cmd_hook(args: argparse.Namespace) -> int:
             f"recommendation={reco.action}, confidence={reco.confidence}. "
             f"Signals: {reasons}. "
             "Policy: continue if same-task cache/context is still useful; /compact if preserving this task matters; "
-            "/clear if this is disposable or a new task; an Orca handoff (orca-cli) only for Claude↔Codex transfer, poisoned context, or tab/session handoff. "
+            "/clear if this is disposable or a new task; a checkpointed handoff only for Claude↔Codex transfer, poisoned context, or tab/session handoff. "
             "Do not auto-run these actions."
         )
         current["last_warning_at"] = now

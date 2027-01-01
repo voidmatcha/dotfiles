@@ -13,7 +13,6 @@ model_auto_compact_token_limit = 200000
 # https://gist.github.com/spilist/c468cbf1ed0ffc91100f813aabdcd520
 # (each setting below is verified against the official Codex docs linked inline.)
 
-model = "gpt-5.6-sol"
 # Leave model_provider unset so Codex uses its OpenAI default.
 approval_policy = "on-request"
 sandbox_mode = "workspace-write"
@@ -46,14 +45,11 @@ apps = false
 # Source: https://developers.openai.com/codex/use-cases/follow-goals
 goals = true
 
-# Built-in Codex Memories. Keeps cross-session recall local under ~/.codex/memories.
-# External-context sessions stay out of memory generation to avoid persisting
-# hosted MCP/web/tool-search material.
+# Keep automatic memory generation and recall disabled.
 # Source: https://developers.openai.com/codex/memories
-memories = true
+memories = false
 
 multi_agent = true
-child_agents_md = true
 hooks = true
 
 [features.multi_agent_v2]
@@ -61,8 +57,8 @@ enabled = true
 max_concurrent_threads_per_session = 6
 
 [memories]
-generate_memories = true
-use_memories = true
+generate_memories = false
+use_memories = false
 disable_on_external_context = true
 min_rate_limit_remaining_percent = 20
 [profiles.yolo]
@@ -80,63 +76,9 @@ startup_timeout_sec = 15
 url = "https://developers.openai.com/mcp"
 startup_timeout_sec = 15
 
-# Figma hosted — personal/default Codex design-context path.
-# Company overlay disables this hosted server by default and uses company
-# figma-developer-mcp instead. Authenticate once per machine with:
-# codex mcp login figma
-[mcp_servers.figma]
-url = "https://mcp.figma.com/mcp"
-startup_timeout_sec = 15
-tool_timeout_sec = 120
-
-# Figma Desktop — local-only fallback when hosted Figma is inappropriate.
-# Enable manually after turning on the MCP server in the Figma desktop app.
-[mcp_servers.figma-desktop]
-url = "http://127.0.0.1:3845/mcp"
-enabled = false
-startup_timeout_sec = 5
-tool_timeout_sec = 120
-
-# Official Zeplin MCP. The repo auth profile maps the selected personal/work
-# Keychain entry to ZEPLIN_ACCESS_TOKEN. Keep disabled until the project needs
-# Zeplin so an absent token does not create startup noise.
-[mcp_servers.zeplin]
-command = "npx"
-args = ["-y", "@zeplin/mcp-server@1.0.6"]
-enabled = false
-startup_timeout_sec = 30
-tool_timeout_sec = 120
-
-# Official Atlassian Rovo MCP profiles for Jira and Confluence. Keep every
-# identity disabled globally and enable only one matching profile per project.
-# Each environment variable contains the complete Authorization header value
-# (for example, "Basic ..." or "Bearer ..."). The token's scopes enforce the
-# read/write boundary; the profile name alone does not grant it.
-[mcp_servers.atlassian-personal-ro]
-url = "https://mcp.atlassian.com/v1/mcp"
-enabled = false
-env_http_headers = { Authorization = "ATLASSIAN_PERSONAL_RO_AUTH" }
-startup_timeout_sec = 15
-tool_timeout_sec = 120
-
-[mcp_servers.atlassian-work-ro]
-url = "https://mcp.atlassian.com/v1/mcp"
-enabled = false
-env_http_headers = { Authorization = "ATLASSIAN_WORK_RO_AUTH" }
-startup_timeout_sec = 15
-tool_timeout_sec = 120
-
-[mcp_servers.atlassian-work-rw]
-url = "https://mcp.atlassian.com/v1/mcp"
-enabled = false
-env_http_headers = { Authorization = "ATLASSIAN_WORK_RW_AUTH" }
-startup_timeout_sec = 15
-tool_timeout_sec = 120
-
 [agents]
 # V2 ignores the V1-only max_depth setting. Its concurrency cap lives in the
 # feature table above; delegation depth remains policy-controlled by AGENTS.md.
-default_subagent_model = "gpt-5.6-sol"
 default_subagent_reasoning_effort = "medium"
 
 # Codex CLI v0.101.0+ built-in status line.

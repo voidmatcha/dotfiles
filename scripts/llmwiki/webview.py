@@ -5,8 +5,6 @@ vault ends up on another machine. The point of this approach is that when you
 read personal records on a company device, nothing is left on that disk.
 
 There is no write path. Only GET is served; POST/PUT/DELETE are refused with 405.
-The default bind is 127.0.0.1, and external exposure is delegated to Tailscale
-Serve (the same security posture as the local-preview-server skill).
 """
 
 from __future__ import annotations
@@ -249,7 +247,10 @@ def _shell(title: str, body: str) -> bytes:
 
 
 def _status_html(home: Path, vault: Path, cfg) -> str:
-    result = queries.status(home, vault, cfg)
+    # One snapshot per request. Task bindings use raw project names, activity
+    # uses normalized names, so only the input events are shared.
+    events, _ = queries.store.read_json(home / "events.ndjson")
+    result = queries.status(home, vault, cfg, events=events)
     parts = ["<h1>llmwiki</h1>"]
     for label, key, warn in (
         ("정체 경고", "stale", True),
@@ -274,7 +275,7 @@ def _status_html(home: Path, vault: Path, cfg) -> str:
     if events_file.exists():
         stamp = time.strftime("%H:%M:%S", time.localtime(events_file.stat().st_mtime))
         parts.append(f'<p class=dim>데이터 갱신 {stamp}</p>')
-    activity = queries.activity(home, cfg)
+    activity = queries.activity(home, cfg, events=events)
     if activity:
         parts.append(f"<h2>프로젝트 활동 <span class=dim>최근 {cfg.unclassified_days}일</span></h2>")
         parts.append("<table><tr><th>프로젝트</th><th>세션</th><th>미분류</th><th>마지막</th></tr>")
@@ -429,13 +430,16 @@ class Handler(BaseHTTPRequestHandler):
             name = host[1:host.find("]")] if "]" in host else host
         else:
             name = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
-        return name in {"localhost", "127.0.0.1", "::1"} or name.endswith(".ts.net")
+        return name in {"localhost", "127.0.0.1", "::1"}
 
     def do_GET(self) -> None:
         if not self._host_allowed():
             self._send(_shell("거부됨", "<p>Host 헤더가 허용 목록에 없다.</p>"), code=403)
             return
         path = unquote(urlparse(self.path).path)
+        if path == "/healthz":
+            self._send(b"llmwiki-ok")
+            return
         if path == "/":
             self._send(_shell("llmwiki", _status_html(self._home, self._vault, self._cfg)))
             return
@@ -488,22 +492,15 @@ def _refresher(home: Path, seconds: int) -> None:
     it safe even with Obsidian open, and fine to run often. The only thing that
     writes the vault is compile, and that runs only at night.
 
-    claude-mem is retired (2026-09-11); the db-backed `ingest` module stays only
-    as a guarded no-op for machines that still have historical data to drain.
-    Live capture is native_ingest, parsing Claude/Codex's own session JSONL.
+    Read Claude and Codex session JSONL directly.
     """
-    ingest = _load("ingest")
     native_ingest = _load("native_ingest")
-    db = Path.home() / ".claude-mem" / "claude-mem.db"
     while True:
         time.sleep(seconds)
-        # Separate tries: a legacy claude-mem failure must not stop live capture.
-        for step in (lambda: native_ingest.run(home),
-                     lambda: db.exists() and ingest.run(home, db)):
-            try:
-                step()
-            except Exception as exc:  # a refresh failure must not kill the server
-                print(f"refresh 실패: {exc}", file=sys.stderr, flush=True)
+        try:
+            native_ingest.run(home)
+        except Exception as exc:  # a refresh failure must not kill the server
+            print(f"refresh 실패: {exc}", file=sys.stderr, flush=True)
 
 
 def serve(home: Path, vault: Path, cfg, bind: str = "127.0.0.1", port: int = 8391,
@@ -515,7 +512,4 @@ def serve(home: Path, vault: Path, cfg, bind: str = "127.0.0.1", port: int = 839
         print(f"llmwiki 읽기 전용 서버: http://{bind}:{port}", flush=True)
         print(f"  자동 갱신: {refresh}초마다 ingest" if refresh > 0 else "  자동 갱신 없음",
               flush=True)
-        if bind == "127.0.0.1":
-            print(f"  tailnet 노출: tailscale serve --bg --https={port} http://127.0.0.1:{port}",
-                  flush=True)
         httpd.serve_forever()

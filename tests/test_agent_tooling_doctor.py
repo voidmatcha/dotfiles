@@ -165,13 +165,13 @@ class LocalPluginCacheTest(unittest.TestCase):
             self.assertIn("심링크", detail)
 
     def test_build_residue_in_cache_is_stale(self) -> None:
-        """.venv/node_modules landing in the cache means the source selection
-        is wrong."""
+        """Cache-only dependencies may have appeared after installation."""
         with tempfile.TemporaryDirectory() as d:
             _, state, detail = self._run(
                 d, *self._setup(d, "내용\n", "내용\n", cache_extra=".venv"))
             self.assertEqual(state, "stale")
             self.assertIn(".venv", detail)
+            self.assertIn("원본에 없는", detail)
 
     def test_not_installed_is_info_not_failure(self) -> None:
         """A plugin that is only in the marketplace and never installed is not
@@ -351,12 +351,11 @@ class LlmwikiCaptureTest(unittest.TestCase):
     """Look at the outcome, not the registration. Even with the hooks
     registered, no recorded output means it is broken."""
 
-    def _state(self, d: str, watermark: int = 100, snapshot_age_days: float | None = 0.0):
+    def _state(self, d: str, snapshot_age_days: float | None = 0.0):
         state = Path(d) / "share"
         (state / "snapshots").mkdir(parents=True)
         (state / "state.json").write_text(
-            json.dumps({"watermark": dict(watermark) if isinstance(watermark, dict)
-                        else {f"claude-mem:{DOC._llmwiki_host()}": watermark}}),
+            json.dumps({"watermark": {}}),
             encoding="utf-8")
         if snapshot_age_days is not None:
             snap = state / "snapshots" / "20260101-000000"
@@ -375,11 +374,11 @@ class LlmwikiCaptureTest(unittest.TestCase):
             (vault / ".llmwiki-vault").write_text(where + "\n", encoding="utf-8")
         return vault
 
-    def _run(self, d, *, watermark=100, snapshot_age_days=0.0,
+    def _run(self, d, *, snapshot_age_days=0.0,
              errors: str | None = None, plist: bool = True,
              vault: Path | None = None, bindings: str | None = None,
              last_vault: str | None = None, previous_vault: str | None = None):
-        state = self._state(d, watermark, snapshot_age_days)
+        state = self._state(d, snapshot_age_days)
         if last_vault is not None or previous_vault is not None:
             blob = json.loads((state / "state.json").read_text())
             if last_vault is not None:
@@ -405,6 +404,23 @@ class LlmwikiCaptureTest(unittest.TestCase):
              mock.patch.object(DOC, "LLMWIKI_ERRLOG", errlog), \
              mock.patch.object(DOC, "LLMWIKI_PLIST", plist_path):
             return DOC.check_llmwiki_capture(Path(d))
+
+    def test_viewer_liveness_is_independent_of_vault_rendering(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch("urllib.request.urlopen") as get:
+            (Path(d) / "com.user.llmwiki-web.plist").touch()
+            response = get.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = b"llmwiki-ok"
+            rows = self._run(d)
+            self.assertEqual(get.call_args.args[0], f"http://127.0.0.1:{DOC.LLMWIKI_PORT}/healthz")
+            self.assertTrue(any(status == "ok" and "뷰어" in msg for _, status, msg in rows))
+        with tempfile.TemporaryDirectory() as d, mock.patch("urllib.request.urlopen") as get:
+            (Path(d) / "com.user.llmwiki-web.plist").touch()
+            response = get.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = b"other"
+            rows = self._run(d)
+            self.assertTrue(any(status == "stale" and "뷰어" in msg for _, status, msg in rows))
 
     def test_hook_failures_are_reported(self) -> None:
         with tempfile.TemporaryDirectory() as d:
@@ -637,7 +653,7 @@ class LlmwikiCaptureTest(unittest.TestCase):
 
 class NativeCaptureTest(unittest.TestCase):
     """Same outcome-not-registration approach as LlmwikiCaptureTest, but for
-    the claude-native/codex-native JSONL sources instead of claude-mem's db."""
+    the claude-native/codex-native JSONL sources."""
 
     QUIET = 600
 

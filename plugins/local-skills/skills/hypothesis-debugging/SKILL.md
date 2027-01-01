@@ -91,6 +91,9 @@ Before claiming resolution, report:
 - exact experiment or test that confirmed the cause.
 - why the fix targets the source.
 - verification using the original reproduction path plus the smallest regression check available.
+
+When a change affects shared behavior, keep one nearby working case as a control. Compare the same test and inputs on both revisions. Preserve first failures and distinguish startup errors from reached assertions. If the symptom returns after a fix, reopen the causal hypothesis and state which assumption failed before proposing a second change.
+
 ## Maintenance reference
 
 When editing or reviewing this skill, check [prior-art](./references/prior-art.md) for the public debugging sources behind the workflow. Do not load it during ordinary bug investigations unless the user asks for rationale.

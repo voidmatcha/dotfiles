@@ -2,10 +2,8 @@
 """Outcome checks for the LLM tooling layer.
 
 claude.sh / codex.sh / skills.sh can return success without the change taking
-effect. Four cases of the same illness turned up in a single day.
+effect. Examples include
 
-  claude-mem       installed, but the Codex hook was rejected on every call.
-                   Two months lost
   local-skills     reported "up to date" while the cache was 27 days old and
                    two skills were missing
   ui-clone-skills  installed, but the cache held 0 skills
@@ -178,7 +176,6 @@ LLMWIKI_STATE = Path.home() / ".local/share/llmwiki"
 LLMWIKI_ERRLOG = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) \
     / "llmwiki" / "hook-errors.log"
 LLMWIKI_PLIST = Path.home() / "Library/LaunchAgents/com.user.llmwiki.plist"
-CLAUDE_MEM_DB = Path.home() / ".claude-mem/claude-mem.db"
 NATIVE_CAPTURE_ROOTS = {
     "claude-native": Path.home() / ".claude" / "projects",
     "codex-native": Path.home() / ".codex" / "sessions",
@@ -239,8 +236,7 @@ def check_llmwiki_capture(_root: Path) -> list[tuple[str, str, str]]:
 
     The hook is fail-open, so a broken one never blocks a session. That silence
     is the danger, so failures are logged and read back here. The nightly job is
-    asked the same way - not "is it loaded" but "did it run recently" - because
-    claude-mem sat at the newest version and recorded nothing for two months.
+    checked for recent runs as well.
     """
     out: list[tuple[str, str, str]] = []
     state = LLMWIKI_STATE
@@ -359,13 +355,18 @@ def check_llmwiki_capture(_root: Path) -> list[tuple[str, str, str]]:
     web_plist = LLMWIKI_PLIST.with_name("com.user.llmwiki-web.plist")
     if web_plist.exists():
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{LLMWIKI_PORT}/", timeout=3) as r:
+            with urllib.request.urlopen(f"http://127.0.0.1:{LLMWIKI_PORT}/healthz", timeout=3) as r:
                 code = r.status
+                if code != 200 or r.read(11) != b"llmwiki-ok":
+                    raise ValueError("unexpected llmwiki health response")
+        except urllib.error.HTTPError as exc:
+            exc.close()
+            out.append(("llmwiki-capture", "stale", f"뷰어 상태 확인 HTTP {exc.code} (:{LLMWIKI_PORT}/healthz)"))
         except Exception as exc:
             out.append(("llmwiki-capture", "stale",
                         f"뷰어가 :{LLMWIKI_PORT} 에서 응답하지 않는다: {exc}"))
         else:
-            out.append(("llmwiki-capture", "ok", f"뷰어 응답 {code} (:{LLMWIKI_PORT})"))
+            out.append(("llmwiki-capture", "ok", f"뷰어 상태 확인 {code} (:{LLMWIKI_PORT}/healthz), 홈 화면 속도는 별도"))
 
     # Did the nightly job run recently?
     plist = LLMWIKI_PLIST
@@ -503,11 +504,9 @@ def _plugin_version(root: Path) -> str | None:
 def check_duplicate_checkouts(_root: Path) -> list[tuple[str, str, str]]:
     """Is the same repository checked out independently in two places?
 
-    claude.sh clones ui-clone-skills into ~/.local/share, but development tends
-    to happen in ~/Documents. On this machine the former is a symlink to the
-    latter so there is only one, but on a new machine each can end up an
-    independent clone. Then a fix on one side never reaches the other, and the
-    tool quietly reads the old one.
+    An independently installed ui-clone-skills checkout may live in
+    ~/.local/share while development happens in ~/Documents. If those are
+    separate clones, a fix on one side may not reach the served plugin.
 
     Joined by a symlink means one and the same thing, so that is not reported.
     """
@@ -711,10 +710,12 @@ def check_local_plugin_cache(_root: Path) -> list[tuple[str, str, str]]:
             residue = [d.name for d in _safe_iterdir(cache) if d.name in _BUILD_RESIDUE]
             if residue:
                 kib = _tree_kib(cache)
+                hint = ("원본의 배포 대상과 실행 시 필요한 의존성을 확인하세요"
+                        if any((src / item).exists() for item in residue)
+                        else "원본에 없는 항목입니다. 설치 후 생성 여부를 확인하세요")
                 out.append(("local-plugin-cache", "stale",
-                            f"{market}/{name} {version} 캐시에 빌드 잔여물이 실렸다: "
-                            f"{','.join(sorted(residue))} (전체 {kib // 1024}MB) — "
-                            f"소스에서 제외해야 한다"))
+                            f"{market}/{name} {version} 캐시에서 발견한 항목 "
+                            f"{','.join(sorted(residue))} (전체 {kib // 1024}MB). {hint}"))
                 continue
 
             src_digest, src_n = tree_digest(src / "skills")

@@ -75,8 +75,7 @@ CONFIG_SEED = """# llmwiki 설정. 스펙 5.4 참조.
 vault = ""
 
 # 프로젝트 페이지를 만들지 않을 이름. 버리는 것이 아니라 unfiled 로 모은다.
-# claude-mem 이 세션 cwd 의 마지막 이름을 프로젝트로 쓰기 때문에, 프로젝트
-# 폴더 밖에서 시작한 세션은 부모 폴더 이름을 달고 온다.
+# 프로젝트 밖에서 시작한 세션은 부모 폴더 이름으로 기록될 수 있다.
 blocklist = ["yongjae", "Documents", "workspace", "tmp", "probe-0000"]
 
 active_threshold = 5

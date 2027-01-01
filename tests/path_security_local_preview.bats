@@ -43,64 +43,36 @@ process_started_at() {
   ps -p "$1" -o lstart= | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'
 }
 
-write_selective_curl() {
-  local bin="$1"
-  cat > "$bin/curl" <<'SH'
-#!/bin/bash
-url=""
-for arg in "$@"; do
-  case "$arg" in http://*|https://*) url="$arg" ;; esac
-done
-case "$url" in
-  http://127.0.0.1:*|http://\[::1\]:*) exec /usr/bin/curl "$@" ;;
-  http://node.test.ts.net:*) exit 0 ;;
-  *) exit 22 ;;
-esac
-SH
-  chmod +x "$bin/curl"
+assert_preview_target() {
+  local target
+  target="$(printf '%s\n' "$output" | sed -n 's/^T3_TARGET=//p')"
+  python3 - "$target" "$1" "$2" <<'PYTHON'
+import json
+import sys
+target, port, path = sys.argv[1:]
+assert json.loads(target) == {"kind": "environment-port", "port": int(port), "path": path}
+PYTHON
 }
 
-write_fake_tailscale() {
-  local bin="$1"
-  cat > "$bin/tailscale" <<'SH'
-#!/bin/bash
-printf '%s\n' "$*" >> "$TS_LOG"
-if [ "$1 $2" = "status --json" ]; then
-  printf '%s\n' '{"Self":{"DNSName":"node.test.ts.net."}}'
-  exit 0
-fi
-if [ "$1 $2 $3" = "serve status --json" ]; then
-  mode="absent"
-  [ ! -f "$TS_MODE" ] || mode="$(cat "$TS_MODE")"
-  if [ "$mode" = "absent" ] || [ ! -f "$TS_STATE" ]; then
-    printf '%s\n' '{}'
-    exit 0
-  fi
-  port="$(cat "$TS_STATE")"
-  backend="http://127.0.0.1:$port"
-  [ "$mode" != "foreign" ] || backend="http://127.0.0.1:9999"
-  printf '{"TCP":{"%s":{"HTTP":true}},"Web":{"node.test.ts.net:%s":{"Handlers":{"/":{"Proxy":"%s"}}}}}\n' \
-    "$port" "$port" "$backend"
-  exit 0
-fi
-if [ "$1" = "serve" ]; then
-  port=""
-  for arg in "$@"; do
-    case "$arg" in --http=*) port="${arg#--http=}" ;; esac
-  done
-  if [ "${!#}" = "off" ]; then
-    [ "${FAIL_OFF:-0}" != "1" ] || exit 9
-    rm -f "$TS_STATE"
-    printf '%s\n' absent > "$TS_MODE"
-    exit 0
-  fi
-  printf '%s\n' "$port" > "$TS_STATE"
-  printf '%s\n' "${POST_MAPPING_MODE:-owned}" > "$TS_MODE"
-  exit 0
-fi
-exit 1
-SH
-  chmod +x "$bin/tailscale"
+@test "T3 target uses a verified loopback port and the encoded file path" {
+  port="$(free_port)"
+  file="$TEST_SITE/report #1.html"
+  echo preview > "$file"
+  run "$PREVIEW_SCRIPT" start --path "$file" --port "$port"
+  [ "$status" -eq 0 ]
+  PREVIEW_PID="$(cat "$TEST_STATE_DIR/local-preview-$port.pid")"
+  [[ "$output" == *"BIND_ADDR=127.0.0.1"* ]]
+  [[ "$output" == *"PREFERRED_URL=http://127.0.0.1:$port/report%20%231.html"* ]]
+  assert_preview_target "$port" "/report%20%231.html"
+  run "$PREVIEW_SCRIPT" status --port "$port"
+  [ "$status" -eq 0 ]
+  assert_preview_target "$port" "/report%20%231.html"
+  run "$PREVIEW_SCRIPT" stop --port "$port"
+  [ "$status" -eq 0 ]
+  PREVIEW_PID=""
+  run "$PREVIEW_SCRIPT" status --port "$port"
+  [[ "$output" == *"STATUS=stopped"* ]]
+  [[ "$output" != *"T3_TARGET="* ]]
 }
 
 @test "local preview uses private JSON state and completes a normal start/status/stop lifecycle" {
@@ -132,7 +104,7 @@ assert stat.S_IMODE(os.stat(state_file).st_mode) == 0o600
 with open(state_file, encoding="utf-8") as handle:
     state = json.load(handle)
 assert state["port"] > 0
-assert state["schema_version"] == 2
+assert state["schema_version"] == 3
 assert state["process_mode"] == "pid"
 assert state["process_pid"] == int(open(pid_file, encoding="utf-8").read())
 assert state["process_started_at"]
@@ -163,6 +135,8 @@ path, port, root = sys.argv[1:]
 with open(path, "w", encoding="utf-8") as handle:
     json.dump({
         "schema_version": 2,
+        "retired_publish_flag": False,
+        "retired_publish_url": "",
         "port": int(port),
         "root": root,
         "target": root,
@@ -170,8 +144,6 @@ with open(path, "w", encoding="utf-8") as handle:
         "url_path": "/",
         "process_mode": "tmux",
         "bind_addr": "127.0.0.1",
-        "tailscale_serve_enabled": False,
-        "tailscale_serve_base_url": "",
         "process_pid": 0,
         "process_started_at": "1790070783:44727",
     }, handle)
@@ -276,8 +248,6 @@ TARGET_TYPE=directory
 URL_PATH=/
 PROCESS_MODE=pid
 BIND_ADDR=127.0.0.1
-TAILSCALE_SERVE_ENABLED=0
-TAILSCALE_SERVE_BASE_URL=
 EOF
   cat > "$TEST_STATE_DIR/local-preview-$port.json" <<EOF
 ROOT=\$(touch "$marker")
@@ -293,7 +263,7 @@ EOF
   mkdir -p "$TEST_STATE_DIR"
   external="$TMPDIR_TEST/external-state.json"
   cat > "$external" <<EOF
-{"schema_version":1,"port":$port,"root":"/attacker","target":"/attacker","target_type":"directory","url_path":"/","process_mode":"pid","bind_addr":"127.0.0.1","tailscale_serve_enabled":false,"tailscale_serve_base_url":""}
+{"schema_version":1,"port":$port,"root":"/attacker","target":"/attacker","target_type":"directory","url_path":"/","process_mode":"pid","bind_addr":"127.0.0.1"}
 EOF
   ln -s "$external" "$TEST_STATE_DIR/local-preview-$port.json"
 
@@ -367,6 +337,7 @@ PY
   run "$PREVIEW_SCRIPT" status --port "$port"
   [ "$status" -eq 0 ]
   [[ "$output" == *"STATUS=degraded"* ]]
+  [[ "$output" != *"T3_TARGET="* ]]
 
   run "$PREVIEW_SCRIPT" stop --port "$port"
   [ "$status" -eq 0 ]
@@ -494,7 +465,7 @@ SH
   [ ! -e "$TEST_STATE_DIR/local-preview-$port.json" ]
 }
 
-@test "wildcard LAN bind starts without a Tailscale address" {
+@test "explicit wildcard LAN bind starts" {
   port="$(free_port)"
   run "$PREVIEW_SCRIPT" start --path "$TEST_SITE" --port "$port" --lan
   [ "$status" -eq 0 ]
@@ -528,14 +499,30 @@ PY
   PREVIEW_PID=""
 }
 
-@test "occupied port 65535 fails without wrapping past the TCP range" {
-  /usr/bin/python3 -m http.server -b 127.0.0.1 -d "$TEST_SITE" 65535 >/dev/null 2>&1 &
+occupy_port() {
+  local port="$1" log="$TMPDIR_TEST/listener.log" attempt
+  # http.server announces its address only after bind and listen succeed.
+  /usr/bin/python3 -u -m http.server -b 127.0.0.1 -d "$TEST_SITE" "$port" >"$log" 2>&1 &
   UNRELATED_PID="$!"
-  sleep 0.3
-  if ! kill -0 "$UNRELATED_PID" 2>/dev/null; then
-    UNRELATED_PID=""
-    skip "port 65535 is unavailable for the fixture"
-  fi
+  for ((attempt = 0; attempt < 150; attempt++)); do
+    if ! kill -0 "$UNRELATED_PID" 2>/dev/null; then
+      UNRELATED_PID=""
+      if grep -q 'Address already in use' "$log"; then
+        skip "port $port is unavailable for the fixture"
+      fi
+      break
+    fi
+    if grep -q '^Serving HTTP on ' "$log"; then
+      return 0
+    fi
+    sleep 0.1
+  done
+  cat "$log" >&2
+  return 1
+}
+
+@test "occupied port 65535 fails without wrapping past the TCP range" {
+  occupy_port 65535
 
   run "$PREVIEW_SCRIPT" start --path "$TEST_SITE" --port 65535
   [ "$status" -ne 0 ]
@@ -544,96 +531,7 @@ PY
   [ "$status" -eq 0 ]
 }
 
-@test "Tailscale off failure preserves recovery state and reports failure" {
-  port="$(free_port)"
-  fakebin="$TMPDIR_TEST/tailscale-bin"
-  ts_state="$TMPDIR_TEST/tailscale-port"
-  ts_mode="$TMPDIR_TEST/tailscale-mode"
-  ts_log="$TMPDIR_TEST/tailscale.log"
-  mkdir -p "$fakebin"
-  write_selective_curl "$fakebin"
-  write_fake_tailscale "$fakebin"
-
-  run env PATH="$fakebin:/usr/bin:/bin" TS_STATE="$ts_state" TS_MODE="$ts_mode" TS_LOG="$ts_log" \
-    "$PREVIEW_SCRIPT" start --path "$TEST_SITE" --port "$port" --tailscale-serve
-  [ "$status" -eq 0 ]
-  PREVIEW_PID="$(cat "$TEST_STATE_DIR/local-preview-$port.pid")"
-
-  run env PATH="$fakebin:/usr/bin:/bin" TS_STATE="$ts_state" TS_MODE="$ts_mode" TS_LOG="$ts_log" FAIL_OFF=1 \
-    "$PREVIEW_SCRIPT" stop --port "$port"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"STOPPED=0"* ]]
-  [ -f "$TEST_STATE_DIR/local-preview-$port.json" ]
-  [ -f "$ts_state" ]
-  run kill -0 "$PREVIEW_PID"
-  [ "$status" -ne 0 ]
-
-  run env PATH="$fakebin:/usr/bin:/bin" TS_STATE="$ts_state" TS_MODE="$ts_mode" TS_LOG="$ts_log" FAIL_OFF=0 \
-    "$PREVIEW_SCRIPT" stop --port "$port"
-  [ "$status" -eq 0 ]
-  [ ! -e "$TEST_STATE_DIR/local-preview-$port.json" ]
-  [ ! -e "$ts_state" ]
-  PREVIEW_PID=""
-}
-
-@test "Tailscale start rejects a successful CLI that installs a foreign mapping" {
-  port="$(free_port)"
-  fakebin="$TMPDIR_TEST/lying-tailscale-bin"
-  ts_state="$TMPDIR_TEST/lying-tailscale-port"
-  ts_mode="$TMPDIR_TEST/lying-tailscale-mode"
-  ts_log="$TMPDIR_TEST/lying-tailscale.log"
-  mkdir -p "$fakebin"
-  write_selective_curl "$fakebin"
-  write_fake_tailscale "$fakebin"
-
-  run env PATH="$fakebin:/usr/bin:/bin" TS_STATE="$ts_state" TS_MODE="$ts_mode" TS_LOG="$ts_log" \
-    POST_MAPPING_MODE=foreign "$PREVIEW_SCRIPT" start --path "$TEST_SITE" --port "$port" --tailscale-serve
-
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"did not establish the exact owned mapping (foreign)"* ]]
-  [ -f "$TEST_STATE_DIR/local-preview-$port.json" ]
-  [ -f "$ts_state" ]
-  run grep -F -- '--set-path=/ off' "$ts_log"
-  [ "$status" -ne 0 ]
-
-  printf '%s\n' owned > "$ts_mode"
-  run env PATH="$fakebin:/usr/bin:/bin" TS_STATE="$ts_state" TS_MODE="$ts_mode" TS_LOG="$ts_log" \
-    "$PREVIEW_SCRIPT" stop --port "$port"
-  [ "$status" -eq 0 ]
-}
-
-@test "stop refuses to disable a replaced foreign Tailscale mapping" {
-  port="$(free_port)"
-  fakebin="$TMPDIR_TEST/foreign-tailscale-bin"
-  ts_state="$TMPDIR_TEST/foreign-tailscale-port"
-  ts_mode="$TMPDIR_TEST/foreign-tailscale-mode"
-  ts_log="$TMPDIR_TEST/foreign-tailscale.log"
-  mkdir -p "$fakebin"
-  write_selective_curl "$fakebin"
-  write_fake_tailscale "$fakebin"
-
-  run env PATH="$fakebin:/usr/bin:/bin" TS_STATE="$ts_state" TS_MODE="$ts_mode" TS_LOG="$ts_log" \
-    "$PREVIEW_SCRIPT" start --path "$TEST_SITE" --port "$port" --tailscale-serve
-  [ "$status" -eq 0 ]
-  PREVIEW_PID="$(cat "$TEST_STATE_DIR/local-preview-$port.pid")"
-  printf '%s\n' foreign > "$ts_mode"
-  : > "$ts_log"
-
-  run env PATH="$fakebin:/usr/bin:/bin" TS_STATE="$ts_state" TS_MODE="$ts_mode" TS_LOG="$ts_log" \
-    "$PREVIEW_SCRIPT" stop --port "$port"
-  [ "$status" -ne 0 ]
-  [ -f "$TEST_STATE_DIR/local-preview-$port.json" ]
-  run grep -F -- '--set-path=/ off' "$ts_log"
-  [ "$status" -ne 0 ]
-
-  printf '%s\n' owned > "$ts_mode"
-  run env PATH="$fakebin:/usr/bin:/bin" TS_STATE="$ts_state" TS_MODE="$ts_mode" TS_LOG="$ts_log" \
-    "$PREVIEW_SCRIPT" stop --port "$port"
-  [ "$status" -eq 0 ]
-  PREVIEW_PID=""
-}
-
-@test "fallback port clears exact stale preview mapping before reuse" {
+@test "T3 target uses the actual fallback port after clearing stale state" {
   requested="$(free_port)"
   fallback=$((requested + 1))
   [ "$fallback" -le 65535 ] || skip "no fallback port"
@@ -646,27 +544,16 @@ try:
 finally:
     sock.close()
 PY
-  /usr/bin/python3 -m http.server -b 127.0.0.1 -d "$TEST_SITE" "$requested" >/dev/null 2>&1 &
-  UNRELATED_PID="$!"
-  sleep 0.3
-  kill -0 "$UNRELATED_PID" 2>/dev/null || skip "requested port fixture failed"
+  occupy_port "$requested"
 
-  fakebin="$TMPDIR_TEST/fallback-tailscale-bin"
-  ts_state="$TMPDIR_TEST/fallback-tailscale-port"
-  ts_mode="$TMPDIR_TEST/fallback-tailscale-mode"
-  ts_log="$TMPDIR_TEST/fallback-tailscale.log"
-  mkdir -p "$fakebin" "$TEST_STATE_DIR"
-  write_selective_curl "$fakebin"
-  write_fake_tailscale "$fakebin"
-  printf '%s\n' "$fallback" > "$ts_state"
-  printf '%s\n' owned > "$ts_mode"
+  mkdir -p "$TEST_STATE_DIR"
   python3 - "$TEST_STATE_DIR/local-preview-$fallback.json" "$fallback" "$TEST_SITE" <<'PY'
 import json
 import sys
 path, port, root = sys.argv[1:]
 with open(path, "w", encoding="utf-8") as handle:
     json.dump({
-        "schema_version": 2,
+        "schema_version": 3,
         "port": int(port),
         "root": root,
         "target": root,
@@ -674,24 +561,36 @@ with open(path, "w", encoding="utf-8") as handle:
         "url_path": "/",
         "process_mode": "pid",
         "bind_addr": "127.0.0.1",
-        "tailscale_serve_enabled": True,
-        "tailscale_serve_base_url": f"http://node.test.ts.net:{port}",
         "process_pid": 999999,
         "process_started_at": "dead-preview",
     }, handle)
 PY
 
-  run env PATH="$fakebin:/usr/bin:/bin" TS_STATE="$ts_state" TS_MODE="$ts_mode" TS_LOG="$ts_log" \
-    "$PREVIEW_SCRIPT" start --path "$TEST_SITE" --port "$requested"
+  run "$PREVIEW_SCRIPT" start --path "$TEST_SITE" --port "$requested"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"PORT=$fallback"* ]]
-  grep -Fq -- "--http=$fallback --set-path=/ off" "$ts_log"
   PREVIEW_PID="$(cat "$TEST_STATE_DIR/local-preview-$fallback.pid")"
-
-  run env PATH="$fakebin:/usr/bin:/bin" TS_STATE="$ts_state" TS_MODE="$ts_mode" TS_LOG="$ts_log" \
-    "$PREVIEW_SCRIPT" stop --port "$fallback"
+  [[ "$output" == *"PORT=$fallback"* ]]
+  [[ "$output" == *"REQUESTED_PORT=$requested"* ]]
+  assert_preview_target "$fallback" "/"
+  run "$PREVIEW_SCRIPT" stop --port "$fallback"
   [ "$status" -eq 0 ]
   run kill -0 "$UNRELATED_PID"
   [ "$status" -eq 0 ]
+  PREVIEW_PID=""
+}
+
+@test "preview preserves directory arguments with spaces and apostrophes" {
+  port="$(free_port)"
+  site="$TMPDIR_TEST/demo site's files"
+  mv "$TEST_SITE" "$site"
+  run "$PREVIEW_SCRIPT" start --path "$site" --port "$port"
+  [ "$status" -eq 0 ]
+  PREVIEW_PID="$(cat "$TEST_STATE_DIR/local-preview-$port.pid")"
+  run "$PREVIEW_SCRIPT" status --port "$port"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ROOT=$site"* ]]
+  run "$PREVIEW_SCRIPT" stop --port "$port"
+  [ "$status" -eq 0 ]
+  ! kill -0 "$PREVIEW_PID" 2>/dev/null
   PREVIEW_PID=""
 }

@@ -159,10 +159,8 @@ if ! $DRY_RUN; then
   killall SystemUIServer 2>/dev/null || true
 fi
 
-# Touch ID for sudo is retired in scripts/retire.sh, which runs first.
-
 # ── Application Firewall + stealth mode ──
-# Defense-in-depth alongside Tailscale: even if a dev server binds to
+# Even if a dev server binds to
 # 0.0.0.0 by accident, stealth mode makes the cafe-wifi attacker's
 # port scan see closed ports instead of open ones.
 info "Configuring macOS Application Firewall..."

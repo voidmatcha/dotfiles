@@ -298,10 +298,42 @@ class HostHeaderTest(unittest.TestCase):
                      "localhost", "127.0.0.1", "LOCALHOST:8391"):
             self.assertTrue(self._allowed(host), host)
 
-    def test_tailnet_host_is_allowed(self) -> None:
-        self.assertTrue(self._allowed("mac.tail1234.ts.net"))
+    def test_non_loopback_alias_is_refused(self) -> None:
+        self.assertFalse(self._allowed("mac.example.org"))
 
     def test_rebinding_host_is_refused(self) -> None:
         for host in ("evil.example:8391", "127.0.0.1.evil.example",
                      "notts.net.evil.example", "", None):
             self.assertFalse(self._allowed(host), host)
+
+class HealthRouteTest(unittest.TestCase):
+    def test_liveness_without_rendering_vault(self):
+        from unittest.mock import Mock
+        for host, expected in [('localhost:8391', 200), ('bad.example', 403)]:
+            h = WV.Handler.__new__(WV.Handler)
+            h.headers = {'Host': host}
+            h.path = '/healthz'
+            h._send = Mock()
+            h.do_GET()
+            args = h._send.call_args.args
+            self.assertEqual(h._send.call_args.kwargs.get("code", 200), expected)
+            if expected == 200:
+                self.assertEqual(args[0], b'llmwiki-ok')
+
+class DashboardReadsTest(unittest.TestCase):
+    def test_single_event_read_with_live_and_unbound_sessions(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as root:
+            home = Path(root)
+            cfg = CFG.Config()
+            events = home / 'events.ndjson'
+            store = WV.queries.store
+            for sid in ('bound', 'pending'):
+                store.append_json(events, dict(event_id=sid, session_id=sid, project='demo', at='2099-01-01T00:00:00Z',
+                                              next_steps='check', files_edited=['a'], harness='codex'))
+            store.append_json(home / 'bindings.ndjson', dict(session_id='bound', task_id='first'))
+            expected = WV._status_html(home, home, cfg)
+            with patch.object(store, 'read_json', wraps=store.read_json) as reads:
+                self.assertEqual(WV._status_html(home, home, cfg), expected)
+            self.assertEqual(sum(call.args[0] == events for call in reads.call_args_list), 1)
+            self.assertIn('<td>2</td><td>1</td>', expected)

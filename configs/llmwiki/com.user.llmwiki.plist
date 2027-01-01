@@ -34,12 +34,14 @@ cd "$d"
 # outside the GEN markers and the pages under tasks/. Under a bare `set -e` a
 # failing ingest or compile ended the run before it ever got there, so one
 # damaged hand-edited page stopped every backup from that night on and nothing
-# said so. Run all three regardless, and still exit non-zero so launchd and
+# said so. Run every step regardless, and still exit non-zero so launchd and
 # __HOME__/Library/Logs/llmwiki.err keep reporting the failure.
 rc=0
 "$py" -m scripts.llmwiki ingest || rc=1
 "$py" -m scripts.llmwiki compile || rc=1
 "$py" -m scripts.llmwiki snapshot || rc=1
+# Last, because an AgentsView rebuild can take hours.
+"$py" -m scripts.llmwiki archive-sync || rc=1
 exit "$rc"</string>
   </array>
   <key>StartCalendarInterval</key>

@@ -10,7 +10,13 @@ if ! command -v brew &>/dev/null; then
   if $DRY_RUN; then
     info "[dry-run] Skipping Homebrew install"
   else
-    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+    (
+      installer=$(mktemp)
+      trap 'rm -f "$installer"' EXIT
+      download_verified "https://raw.githubusercontent.com/Homebrew/install/d76ed6a2cee071ed104b97d56dd728fb42db1aef/install.sh" \
+        1a3e980f037257256f665a6dd3a67091d6f760e62459ea73c1bbd2e454c6530b "$installer" || exit 1
+      /bin/bash "$installer"
+    )
 
     # Set up path for Apple Silicon
     if [[ "$(uname -m)" == "arm64" ]]; then
@@ -20,11 +26,6 @@ if ! command -v brew &>/dev/null; then
 else
   info "Homebrew already installed"
 fi
-
-# Remove only explicitly retired tools before the current bundle is applied.
-# This prevents old casks/formulae from blocking their replacements while
-# preserving packages the user installed independently.
-bash "$DOTFILES_DIR/scripts/retire.sh"
 
 # Run Brewfile
 info "Installing packages from Brewfile..."

@@ -31,6 +31,9 @@ esac
 
 cd "$DOTFILES_DIR"
 
+# Hooks export repository paths that override git -C inside isolated fixtures.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+
 info "shell syntax"
 while IFS= read -r file; do
   bash -n "$file"
@@ -55,6 +58,11 @@ elif [ "$mode" = "full" ]; then
   exit 1
 else
   warn "shellcheck not found; skipped shell lint in quick mode"
+fi
+
+if [ "$mode" = "full" ] && ! command -v bats &>/dev/null; then
+  error "--full requires bats; install bats-core before claiming full verification"
+  exit 1
 fi
 
 info "Python syntax"
@@ -283,11 +291,14 @@ assert claude_market['plugins'][0]['name'] == 'local-skills'
 assert claude_market['plugins'][0]['source'] == './plugins/local-skills'
 assert codex_market['plugins'][0]['name'] == 'local-skills'
 assert codex_market['plugins'][0]['source'] == {'source': 'local', 'path': './plugins/local-skills'}
+versions = [claude_market['plugins'][0].get('version'), claude.get('version'), codex.get('version')]
+if not all(versions) or len(set(versions)) != 1:
+    raise SystemExit(f'local plugin manifest version drift (marketplace, Claude, Codex): {versions}')
 assert claude['name'] == 'local-skills'
 assert claude.get('skills') == './skills/'
 assert codex['name'] == 'local-skills'
 assert codex.get('skills') == './skills/'
-for skill in ['dotfiles-verify', 'context-check', 'worktree-open']:
+for skill in ['dotfiles-sync', 'context-check', 'worktree-open']:
     assert Path('plugins/local-skills/skills', skill, 'SKILL.md').exists()
 print('validated local-skills plugin manifests')
 PY
@@ -331,13 +342,8 @@ info "diff whitespace"
 git diff --check
 
 if [ "$mode" = "full" ]; then
-  if command -v bats &>/dev/null; then
-    info "Bats smoke tests"
-    env LC_ALL=C LANG=C LC_CTYPE=C bats tests
-  else
-    error "--full requires bats; install bats-core before claiming full verification"
-    exit 1
-  fi
+  info "Bats smoke tests"
+  env -u CODEX_HOME -u CLAUDE_CONFIG_DIR LC_ALL=C LANG=C LC_CTYPE=C bats tests
 fi
 
 info "OK ($mode)"

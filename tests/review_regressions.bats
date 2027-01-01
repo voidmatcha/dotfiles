@@ -180,26 +180,6 @@ SH
   [[ "$output" == *"--full requires shellcheck"* ]]
 }
 
-@test "pinned upstream skill download failure is nonzero and preserves the installed copy" {
-  home="$TMPDIR_TEST/skills-download-home"
-  codex_home="$TMPDIR_TEST/skills-download-codex"
-  bin="$TMPDIR_TEST/skills-download-bin"
-  mkdir -p "$home" "$codex_home/skills/grill-me" "$bin"
-  printf '%s\n' 'previous-known-good' > "$codex_home/skills/grill-me/SKILL.md"
-  cat > "$bin/curl" <<'SH'
-#!/bin/sh
-exit 22
-SH
-  chmod +x "$bin/curl"
-
-  run env HOME="$home" CODEX_HOME="$codex_home" DOTFILES_DIR="$REPO_ROOT" \
-    PATH="$bin:/usr/bin:/bin" bash "$REPO_ROOT/scripts/skills.sh" codex
-
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"Failed upstream Codex skill download: grill-me"* ]]
-  [ "$(cat "$codex_home/skills/grill-me/SKILL.md")" = "previous-known-good" ]
-}
-
 @test "Codex skill install fails when the declared local source directory is absent" {
   root="$TMPDIR_TEST/missing-local-skills-root"
   home="$TMPDIR_TEST/missing-local-skills-home"
@@ -209,10 +189,7 @@ SH
   cat > "$bin/curl" <<'SH'
 #!/bin/bash
 dest="${@: -1}"
-case "$*" in
-  *figma-implement-design*) name=figma-implement-design ;;
-  *) name=grill-me ;;
-esac
+name="$(basename "$(dirname "$2")")"
 printf '%s\n' "name: $name" > "$dest"
 SH
   chmod +x "$bin/curl"
@@ -231,7 +208,7 @@ SH
   ln -s "$(command -v jq)" "$bin/jq"
   cat > "$bin/curl" <<'SH'
 #!/bin/bash
-printf '%s\n' 'name: grill-me' > "${@: -1}"
+printf '%s\n' "name: $(basename "$(dirname "$2")")" > "${@: -1}"
 SH
   chmod +x "$bin/curl"
 

@@ -52,6 +52,21 @@ if [ -z "$py" ]; then
   exit 0
 fi
 
+# An explicitly enabled workspace owns the brief. Isolated wiki runs keep
+# their own storage. Replay the same payload through the wiki on failure.
+workspace="$HOME/.local/bin/agent-workspace"
+if [ -f "$HOME/.local/share/agent-workspace/session-start" ] && [ -f "$workspace" ] &&
+   [ -z "${LLMWIKI_HOME:-}${LLMWIKI_VAULT:-}" ]; then
+  payload=$(cat)
+  if output=$(printf '%s' "$payload" | "$py" "$workspace" hook 2>>"$log/hook-errors.log"); then
+    printf '%s\n' "$output"
+    exit 0
+  fi
+  exec 0<<EOF
+$payload
+EOF
+fi
+
 if ! err=$("$py" -m scripts.llmwiki hook-session-start 2>&1 >&3); then
   printf '%s\tSessionStart\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$err" >> "$log/hook-errors.log" 2>/dev/null
 fi 3>&1

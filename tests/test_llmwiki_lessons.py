@@ -28,7 +28,7 @@ def seed(home: Path, project: str, session: str, learned: str,
          when: str | None = None) -> None:
     at = when or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     ST.append_json(home / "events.ndjson", {
-        "event_id": f"claude-mem:{session}", "session_id": session,
+        "event_id": f"fixture:{session}", "session_id": session,
         "harness": "claude", "project": project, "at": at,
         "request": "요청", "investigated": "", "learned": learned,
         "completed": "", "next_steps": "", "notes": "",

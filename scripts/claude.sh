@@ -35,7 +35,8 @@ install_claude_code() {
 
   local installer
   installer=$(mktemp)
-  if curl -fsSL https://claude.ai/install.sh -o "$installer" && bash "$installer"; then
+  if download_verified "https://claude.ai/install.sh" \
+      2c5506d110560bf618bbe88f678f2c2a0047c86a9c6585fc84976120b1de0b44 "$installer" && bash "$installer"; then
     info "Installed Claude Code native build to ~/.local"
   else
     warn "Claude Code native install failed — install manually: https://docs.claude.com/en/docs/claude-code/setup"
@@ -57,14 +58,6 @@ install_claude_code
 ensure_npm_global_latest "skills" "skills" \
   || warn "skills CLI install/update failed — continuing with the installed version"
 
-SKILL_REPOS=(
-  "voidmatcha/e2e-skills"
-  # voidmatcha/ui-clone-skills: handled separately below via the upstream
-  # install.sh — the `skills add` path skips required system tooling
-  # (uv, ffmpeg, imagemagick, dssim, agent-browser) and the ui_clone/
-  # Python package, both of which the skill's preflight checks expect.
-)
-
 RETIRED_GLOBAL_SKILLS=(
   "humanizer"
   "humanize"
@@ -79,18 +72,6 @@ RETIRED_GLOBAL_SKILLS=(
   "skill-creator"
   "graphify"
 )
-
-for repo in "${SKILL_REPOS[@]}"; do
-  if $DRY_RUN; then
-    info "[dry-run] skills add $repo --yes --global --agent claude-code"
-  else
-    if skills add "$repo" --yes --global --agent claude-code 2> >(grep -v "invalid option" >&2); then
-      info "Installed: $repo"
-    else
-      info "⚠️  Failed: $repo"
-    fi
-  fi
-done
 
 if $DRY_RUN; then
   info "[dry-run] skills remove ${RETIRED_GLOBAL_SKILLS[*]} --global --yes"
@@ -108,15 +89,6 @@ fi
 if [ -x "$DOTFILES_DIR/scripts/skills.sh" ]; then
   bash "$DOTFILES_DIR/scripts/skills.sh" claude
 fi
-
-# ── ui-clone-skills — install via upstream installer ──
-# The `skills add voidmatcha/ui-clone-skills` path skips required system
-# tooling (uv, ffmpeg, imagemagick, dssim, agent-browser) and the ui_clone/
-# Python package. The repo's own install.sh provisions all of that and
-# registers the local checkout as a Claude Code marketplace. Clone first
-# (curl-pipe-bash is denied by our pretool-guard for good reason), then run
-# the on-disk installer.
-UI_CLONE_DIR="${UI_CLONE_INSTALL_DIR:-$HOME/.local/share/ui-clone-skills}"
 
 remove_tracked_claude_local_marketplace() {
   local settings_file="$DOTFILES_DIR/configs/claude-settings.json"
@@ -142,8 +114,8 @@ if not isinstance(marketplaces, dict):
 # Any directory-source marketplace with a home-anchored path is machine-local
 # pollution: `claude plugin marketplace add` persists such registrations into
 # settings.json, and when that lands in the tracked file it breaks installs on
-# other machines/usernames. skills.sh / the ui-clone installer re-register
-# them locally on every install, so stripping here loses nothing.
+# other machines/usernames. Repo-local skills.sh re-registers its marketplace
+# on every install, so stripping these paths from tracked settings loses nothing.
 home_prefixes = ("/" + "Users" + "/", "/" + "home" + "/")
 stale = [
     name for name, entry in marketplaces.items()
@@ -167,118 +139,14 @@ PY
   fi
 }
 
-cleanup_ui_clone_staging_venv() {
-  local staging_parent="$HOME/.local/share"
-  local staging_source="$staging_parent/ui-clone-skills-claude-src"
-  local staging_venv="$staging_source/.venv"
-  local parent_real source_real
-
-  if [ ! -e "$staging_venv" ] && [ ! -L "$staging_venv" ]; then
-    return 0
-  fi
-  if [ -L "$staging_source" ]; then
-    warn "ui-clone-skills: refusing symlinked staging source cleanup"
-    return 1
-  fi
-  if [ -L "$staging_venv" ]; then
-    warn "ui-clone-skills: refusing symlinked staging venv cleanup"
-    return 1
-  fi
-  if [ ! -d "$staging_venv" ]; then
-    warn "ui-clone-skills: staging .venv is not a directory; leaving it untouched"
-    return 1
-  fi
-
-  parent_real=$(cd "$staging_parent" 2>/dev/null && pwd -P) || {
-    warn "ui-clone-skills: could not resolve staging parent; leaving .venv untouched"
-    return 1
-  }
-  source_real=$(cd "$staging_source" 2>/dev/null && pwd -P) || {
-    warn "ui-clone-skills: could not resolve staging source; leaving .venv untouched"
-    return 1
-  }
-  if [ "$source_real" != "$parent_real/ui-clone-skills-claude-src" ]; then
-    warn "ui-clone-skills: staging source escaped its expected boundary"
-    return 1
-  fi
-
-  rm -rf -- "$staging_venv"
-  info "ui-clone-skills: removed disabled Claude staging environment"
-}
-
-restore_ui_clone_plugin_policy() {
-  local plugin="ui-clone-skills@voidmatcha"
-
-  # The upstream installer enables its plugin after every refresh. Keep it
-  # installed for project-specific use, but restore this repo's user-scope
-  # default so unrelated Claude sessions do not load the full UI harness.
-  if [ "${UI_CLONE_PLUGIN_POLICY:-true}" = "false" ]; then
-    if claude plugin disable "$plugin" --scope user >/dev/null 2>&1; then
-      info "ui-clone-skills: restored disabled-by-default policy"
-    else
-      warn "ui-clone-skills: could not restore disabled-by-default policy"
-    fi
-
-    # Cleanup is intentionally fixed to the default disposable staging source.
-    # UI_CLONE_CLAUDE_SRC_DIR may point at a real checkout and is never a
-    # deletion authority.
-    cleanup_ui_clone_staging_venv || true
-  fi
-}
-
-run_ui_clone_installer() {
-  # The upstream delivery probe intentionally warms a 200+ MB uv environment
-  # inside Claude's plugin cache. Skip that warm-up when this repo will disable
-  # the plugin immediately; Codex uses the separate live checkout.
-  if [ "${UI_CLONE_PLUGIN_POLICY:-true}" = "false" ]; then
-    UI_CLONE_SKIP_HOOK_PROBE=1 \
-      "$UI_CLONE_DIR/install.sh" "$@"
-  else
-    "$UI_CLONE_DIR/install.sh" "$@"
-  fi
-}
-
-UI_CLONE_PLUGIN_POLICY="$(jq -r \
-  '.enabledPlugins["ui-clone-skills@voidmatcha"] // false' \
-  "$DOTFILES_DIR/configs/claude-settings.json" 2>/dev/null || printf 'false')"
-
-if $DRY_RUN; then
-  info "[dry-run] would clone voidmatcha/ui-clone-skills to $UI_CLONE_DIR and run install.sh"
-else
-  if [ -d "$UI_CLONE_DIR/.claude-plugin" ]; then
-    info "ui-clone-skills: updating $UI_CLONE_DIR"
-    git -C "$UI_CLONE_DIR" pull --ff-only --quiet 2>/dev/null \
-      || warn "  ui-clone-skills: local changes prevent fast-forward (leaving as-is)"
-  else
-    info "ui-clone-skills: cloning to $UI_CLONE_DIR"
-    ensure_dir "$(dirname "$UI_CLONE_DIR")"
-    if ! git clone --quiet https://github.com/voidmatcha/ui-clone-skills.git "$UI_CLONE_DIR"; then
-      warn "ui-clone-skills: clone failed, skipping installer"
-      UI_CLONE_DIR=""
-    fi
-  fi
-
-  if [ -n "$UI_CLONE_DIR" ] && [ -x "$UI_CLONE_DIR/install.sh" ]; then
-    ui_clone_flags=()
-    $NON_INTERACTIVE && ui_clone_flags+=(--yes)
-    # ${arr[@]+...} avoids "unbound variable" under `set -u` when the array
-    # is empty (bash 3.2 on macOS still trips on a bare "${arr[@]}" here).
-    if run_ui_clone_installer ${ui_clone_flags[@]+"${ui_clone_flags[@]}"}; then
-      info "ui-clone-skills: install.sh OK — run '/plugin install ui-clone-skills@voidmatcha' inside Claude Code to activate"
-    else
-      warn "ui-clone-skills: install.sh exited non-zero"
-    fi
-    restore_ui_clone_plugin_policy
-  fi
+if ! $DRY_RUN; then
   remove_tracked_claude_local_marketplace
 fi
 
-PLUGIN_MARKETPLACES=(
-  "jarrodwatts/claude-hud"
-)
+# Third-party marketplaces to register; empty while every plugin is official.
+PLUGIN_MARKETPLACES=()
 
 PLUGINS=(
-  "claude-hud@claude-hud"
   "security-guidance@claude-plugins-official"
   # Native code intelligence: automatic diagnostics after edits plus the LSP
   # tool (definition, references, hover, symbols). Binaries come from the
@@ -289,7 +157,6 @@ PLUGINS=(
 )
 
 RETIRED_PLUGINS=(
-  "claude-mem@thedotmack"
   "codex@openai-codex"
   "ralph-loop@claude-plugins-official"
   "autoresearch@autoresearch"
@@ -321,8 +188,17 @@ RETIRED_PLUGINS=(
   "seo-analysis-monitoring@claude-code-workflows"
 )
 
+# plugin|marketplace|source repo. These retire only when the marketplace still
+# points at the source this setup installed; a company source may reuse both
+# names and must survive the public-dotfiles cleanup.
+RETIRED_SOURCE_PLUGINS=(
+  "claude-hud@claude-hud|claude-hud|jarrodwatts/claude-hud"
+)
+
+# Retired by name, so never list a name another source may reuse. The public
+# claude-hud marketplace is handled by RETIRED_SOURCE_PLUGINS above; a company
+# marketplace that shares the name is preserved.
 RETIRED_MARKETPLACES=(
-  "thedotmack"
   "openai-codex"
   "skills-janitor"
   "claude-code-workflows"
@@ -347,8 +223,45 @@ MARKETPLACE_REPO_FILTER='to_entries[] | select(.value.source.repo == $r)'
 INSTALLED_PLUGIN_FILTER='any(.plugins[$p][]?; .scope == "user")'
 # shellcheck disable=SC2016 # jq variables are passed via --arg.
 MARKETPLACE_NAME_FILTER='has($m)'
+# shellcheck disable=SC2016 # jq variables are passed via --arg.
+MARKETPLACE_SOURCE_FILTER='.[$m].source.repo == $r'
 
-for marketplace in "${PLUGIN_MARKETPLACES[@]}"; do
+retire_source_plugin() {
+  local plugin="$1" marketplace="$2" source_repo="$3"
+
+  if $DRY_RUN; then
+    info "[dry-run] retire $plugin only from $source_repo"
+    return 0
+  fi
+
+  if ! json_entry_exists "$KNOWN_MARKETPLACES_JSON" \
+      "$MARKETPLACE_SOURCE_FILTER" --arg m "$marketplace" --arg r "$source_repo"; then
+    if json_entry_exists "$INSTALLED_PLUGINS_JSON" \
+        "$INSTALLED_PLUGIN_FILTER" --arg p "$plugin"; then
+      warn "Preserving $plugin: marketplace source is not $source_repo"
+    fi
+    return 0
+  fi
+
+  if json_entry_exists "$INSTALLED_PLUGINS_JSON" \
+      "$INSTALLED_PLUGIN_FILTER" --arg p "$plugin"; then
+    if with_timeout 60 claude plugin uninstall --scope user --yes "$plugin" </dev/null; then
+      info "Uninstalled retired plugin: $plugin"
+    else
+      warn "Could not uninstall retired plugin: $plugin"
+      return 0
+    fi
+  fi
+
+  if with_timeout 60 claude plugin marketplace remove "$marketplace" </dev/null; then
+    info "Removed retired marketplace: $marketplace ($source_repo)"
+  else
+    warn "Could not remove retired marketplace: $marketplace"
+  fi
+}
+
+# bash 3.2 treats "${arr[@]}" of an empty array as unbound under set -u.
+for marketplace in ${PLUGIN_MARKETPLACES[@]+"${PLUGIN_MARKETPLACES[@]}"}; do
   if $DRY_RUN; then
     info "[dry-run] claude plugin marketplace add $marketplace"
   elif json_entry_exists "$KNOWN_MARKETPLACES_JSON" \
@@ -361,6 +274,11 @@ for marketplace in "${PLUGIN_MARKETPLACES[@]}"; do
       info "⚠️  Failed marketplace: $marketplace (timeout or error — re-run manually if needed)"
     fi
   fi
+done
+
+for retired_source_plugin in "${RETIRED_SOURCE_PLUGINS[@]}"; do
+  IFS='|' read -r plugin marketplace source_repo <<< "$retired_source_plugin"
+  retire_source_plugin "$plugin" "$marketplace" "$source_repo"
 done
 
 for plugin in "${RETIRED_PLUGINS[@]}"; do
@@ -399,10 +317,7 @@ else
     || warn "marketplace refresh failed/timed out — plugin updates may be stale"
 fi
 
-# Install what is missing, update what is present. Skipping installed plugins
-# entirely lets them drift: claude-mem sat on 13.2.0 while upstream shipped
-# 13.13.1, which cost us two months of Codex hook fixes. `plugin update` is a
-# no-op when already current, so running it unconditionally is cheap.
+# Keep installed plugins current as well as installing missing ones.
 for plugin in "${PLUGINS[@]}"; do
   if $DRY_RUN; then
     info "[dry-run] claude plugin install-or-update $plugin"
@@ -434,6 +349,9 @@ fi
 # ~/.claude.json directly.
 RETIRED_USER_MCPS=(
   "chrome-devtools"
+  "linkedin"
+  "figma-developer-mcp"
+  "zeplin"
   # Replaced by the native LSP plugins above: serena failed ~15% of calls
   # (one auto-detected language per checkout, re-created in every worktree)
   # and codegraph was unused without per-repo indexes.

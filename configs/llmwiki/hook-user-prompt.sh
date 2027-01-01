@@ -51,7 +51,16 @@ if [ -z "$py" ]; then
   exit 0
 fi
 
-if ! err=$("$py" -m scripts.llmwiki hook-user-prompt 2>&1 >&3); then
+payload=$(cat)
+if ! err=$(printf '%s' "$payload" | "$py" -m scripts.llmwiki hook-user-prompt 2>&1 >&3); then
   printf '%s\tUserPromptSubmit\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$err" >> "$log/hook-errors.log" 2>/dev/null
 fi 3>&1
+
+# Opt-in evidence from the local workspace, after the cwd record above.
+# Remove the prompt-context file to turn it off without editing hooks.
+workspace="$HOME/.local/bin/agent-workspace"
+if [ -f "$HOME/.local/share/agent-workspace/prompt-context" ] && [ -f "$workspace" ] &&
+   [ -z "${LLMWIKI_HOME:-}${LLMWIKI_VAULT:-}" ]; then
+  printf '%s' "$payload" | "$py" "$workspace" hook-prompt 2>>"$log/hook-errors.log" || :
+fi
 exit 0

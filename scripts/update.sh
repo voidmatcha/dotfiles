@@ -26,17 +26,20 @@ source "$(cd "$(dirname "$0")" && pwd)/lib/common.sh"
 # safe steps run, but the final status remains non-zero when any requested step
 # failed.
 
+LOCAL_SKILLS_ONLY=false
 APPLY=true
 DO_PULL=true
 DO_UPGRADE=true
 for arg in "$@"; do
   case "$arg" in
     --check) APPLY=false ;;
+    --local-skills-only) LOCAL_SKILLS_ONLY=true ;;
     --no-pull) DO_PULL=false ;;
     --setup-only) DO_UPGRADE=false ;;
     -h|--help)
       cat <<'USAGE'
-Usage: scripts/update.sh [--check] [--no-pull] [--setup-only]
+Usage: scripts/update.sh [--check] [--no-pull] [--setup-only] [--local-skills-only]
+  --local-skills-only  sync only bundled Claude and Codex skills, without pulling or upgrading
   (default)   git pull + install.sh --upgrade (idempotent setup + version bumps)
   --check     preview only; change nothing
   --no-pull   skip the git pull step
@@ -48,6 +51,7 @@ USAGE
   esac
 done
 $DRY_RUN && APPLY=false
+$LOCAL_SKILLS_ONLY && DO_PULL=false
 
 failure_count=0
 failure_summary=""
@@ -118,6 +122,14 @@ elif $APPLY; then
 else
   info "[check] would: git -C $DOTFILES_DIR pull --ff-only"
   info "[check] would: git -C $DOTFILES_DIR submodule update --init --recursive"
+fi
+
+if $LOCAL_SKILLS_ONLY; then
+  [ "$checkout_refresh_failed" -eq 0 ] || exit 1
+  if $APPLY; then
+    exec bash "$DOTFILES_DIR/scripts/skills.sh" --local-only
+  fi
+  exec bash "$DOTFILES_DIR/scripts/skills.sh" --local-only --dry-run
 fi
 
 # 2) full idempotent setup, with upgrades unless setup-only was requested.

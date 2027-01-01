@@ -97,22 +97,6 @@ check_lefthook() {
   fi
 }
 
-check_orca() {
-  local cli="${ORCA_BIN:-/Applications/Orca.app/Contents/Resources/bin/orca}"
-  local port="$ORCA_SERVE_PORT" listener
-  if [ ! -x "$cli" ]; then
-    warn_check "Orca CLI not found at $cli (install the app from https://github.com/stablyai/orca/releases; no Homebrew cask)"
-    return
-  fi
-  ok "orca: $cli"
-  listener="$(lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | awk 'NR>1 {print $9}' | head -1 || true)"
-  case "$listener" in
-    "") ok "orca serve is not listening on :$port (ok while the desktop app is running)" ;;
-    127.0.0.1:*|"[::1]:"*|localhost:*) ok "orca serve listens on loopback only: $listener" ;;
-    *) fail_check "orca serve listens beyond loopback: $listener (expose it only through tailscale serve)" ;;
-  esac
-}
-
 check_local_bin_links() {
   local broken count local_bin_label
   local_bin_label="$HOME/.local/bin"
@@ -164,10 +148,28 @@ check_symlink "HOME/.zshrc" "$DOTFILES_DIR/configs/.zshrc" "$HOME/.zshrc"
 check_symlink "HOME/.gitconfig" "$DOTFILES_DIR/configs/.gitconfig" "$HOME/.gitconfig"
 check_symlink "HOME/.gitignore_global" "$DOTFILES_DIR/configs/.gitignore_global" "$HOME/.gitignore_global"
 check_symlink "HOME/.agent/AGENTS.md" "$DOTFILES_DIR/configs/AGENTS.md" "$HOME/.agent/AGENTS.md"
+if command -v agy >/dev/null 2>&1 || [ -d "$HOME/.gemini/config" ]; then
+  check_symlink "Antigravity rules" "$DOTFILES_DIR/configs/AGENTS.md" "$HOME/.gemini/config/AGENTS.md"
+  for name in project-resume local-preview-server; do
+    agy_skill="${CODEX_HOME:-$HOME/.codex}/skills/$name"
+    if [ -f "$agy_skill/SKILL.md" ]; then
+      check_symlink "Antigravity $name" "$agy_skill" "$HOME/.gemini/config/skills/$name"
+    else
+      warn_check "Antigravity $name source missing"
+    fi
+  done
+fi
 check_codex_agents_md
 
-check_orca
 check_local_bin_links
+
+if [ -f "${T3CODE_HOME:-$HOME/.t3}/userdata/server-runtime.json" ]; then
+  if listener=$(python3 "$DOTFILES_DIR/scripts/t3_security.py" --check-lan 2>&1); then
+    ok "$listener"
+  else
+    warn_check "$listener"
+  fi
+fi
 
 # LLM tooling layer: install success and the change taking effect are different.
 # Look at outcomes, not versions.

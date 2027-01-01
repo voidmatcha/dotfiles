@@ -189,14 +189,131 @@ def _estimate_tokens(value: Any) -> int:
         return max(1, math.ceil(len(str(value)) / 4))
 
 
-def _iter_jsonl_files(root: Path, cutoff_ts: datetime | None, max_files: int) -> list[Path]:
+def _iter_jsonl_files(root: Path, cutoff_ts: datetime | None, max_files: int, provider: str = "") -> list[Path]:
     if not root.exists():
         return []
-    candidates = sorted(root.rglob("*.jsonl"), key=lambda item: item.stat().st_mtime, reverse=True)
+    # Antigravity also writes a summary and per-step copies of the same session.
+    paths = (root.glob("*/.system_generated/logs/transcript_full.jsonl")
+             if provider == "Antigravity" else root.rglob("*.jsonl"))
+    candidates = sorted(paths, key=lambda item: item.stat().st_mtime, reverse=True)
     if cutoff_ts:
         cutoff_epoch = cutoff_ts.timestamp()
         candidates = [path for path in candidates if path.stat().st_mtime >= cutoff_epoch]
     return candidates[:max_files]
+
+
+SKILL_PATH = re.compile(r"/skills/([\w.-]+)/SKILL\.md\b")
+
+
+def _antigravity_response(item: Any) -> bool:
+    return isinstance(item, dict) and item.get("type") == "PLANNER_RESPONSE" and item.get("source") == "MODEL"
+
+
+def _skill_requests(item: dict, provider: str):
+    if provider == "Antigravity":
+        tools = item.get("tool_calls")
+        if not _antigravity_response(item) or not isinstance(tools, list):
+            return
+        for tool in tools:
+            if not isinstance(tool, dict) or not isinstance(tool.get("args"), dict):
+                continue
+            if tool.get("name") not in ("read_file", "run_command"):
+                continue
+            read = tool["name"] == "read_file"
+            value = tool["args"].get("Path" if read else "CommandLine")
+            for name in SKILL_PATH.findall(str(value)):
+                yield "reads" if read else "command_paths", name
+        return
+
+    if provider == "Codex":
+        payload = item.get("payload")
+        if (item.get("type") == "response_item" and isinstance(payload, dict)
+                and payload.get("type") in ("function_call", "custom_tool_call")
+                and payload.get("name") in ("exec_command", "exec", "functions.exec", "shell_command")):
+            value = payload.get("arguments") or payload.get("input")
+            for name in SKILL_PATH.findall(str(value)):
+                yield "command_paths", name
+        return
+
+    msg = item.get("message")
+    if item.get("type") != "assistant" or not isinstance(msg, dict):
+        return
+    content = msg.get("content")
+    if not isinstance(content, list):
+        return
+    for tool in content:
+        if not isinstance(tool, dict) or tool.get("type") != "tool_use":
+            continue
+        data = tool.get("input")
+        if not isinstance(data, dict):
+            continue
+        if tool.get("name") == "Skill":
+            yield "calls", str(data.get("skill")).split(":")[-1]
+        elif tool.get("name") in ("Read", "Bash"):
+            read = tool["name"] == "Read"
+            value = data.get("file_path" if read else "command")
+            for name in SKILL_PATH.findall(str(value)):
+                yield "reads" if read else "command_paths", name
+
+
+def skill_signals(root: Path, provider: str, names: set[str], limit: int) -> dict:
+    """Count sessions with structured tool requests. Never emit log content or IDs."""
+    paths = _iter_jsonl_files(root, None, limit, provider)
+    seen = {kind: set() for kind in ("calls", "reads", "command_paths")}
+    sessions = set()
+    invalid = unreadable = 0
+    for path in paths:
+        session = str(path)
+        pending = set()
+        try:
+            with path.open(encoding="utf-8", errors="replace") as stream:
+                for line in stream:
+                    try:
+                        item = json.loads(line)
+                    except ValueError:
+                        invalid += 1
+                        continue
+                    if not isinstance(item, dict):
+                        continue
+                    payload = item.get("payload")
+                    if provider == "Claude":
+                        session = str(item.get("sessionId") or session)
+                    elif item.get("type") == "session_meta" and isinstance(payload, dict):
+                        session = str(payload.get("id") or session)
+                    if provider == "Claude" and item.get("sessionId"):
+                        sessions.add(session)
+                    for kind, name in _skill_requests(item, provider):
+                        # Preserve coverage without disclosing project-local names.
+                        label = name if name in names else "<outside-inventory>"
+                        if provider == "Codex":
+                            pending.add((kind, label))
+                        else:
+                            seen[kind].add((session, label))
+                sessions.add(session)
+                for kind, name in pending:
+                    seen[kind].add((session, name))
+        except OSError:
+            unreadable += 1
+    return dict(files=len(paths), sessions=len(sessions), invalid=invalid, unreadable=unreadable,
+                **{k: Counter(name for _, name in pairs) for k, pairs in seen.items()})
+
+
+def skill_report(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description="Count skill signals by session and provider.")
+    parser.add_argument("--max-files", type=int, default=50)
+    args = parser.parse_args(argv)
+    if args.max_files < 1:
+        parser.error("--max-files must be positive")
+    names = set(local_skill_names(REPO_DEFAULT))
+    for folder in (".codex/skills", ".agents/skills", ".claude/skills", ".gemini/skills"):
+        names.update(p.parent.name for p in (HOME / folder).glob("*/SKILL.md"))
+    for provider, folder in (("Claude", ".claude/projects"), ("Codex", ".codex/sessions"),
+                             ("Antigravity", ".gemini/antigravity-cli/brain")):
+        report = skill_signals(HOME / folder, provider, names, args.max_files)
+        print(provider, json.dumps(report, sort_keys=True))
+    print("Sessions per signal, falling back to files. Calls: Claude only. Reads: Claude and Antigravity.")
+    print("Command paths are hints only. No signal proves success or absence of demand.")
+    return 0
 
 
 def _walk(value: Any):
@@ -365,7 +482,7 @@ def parse_rtk_events(paths: list[Path], cutoff_ts: datetime | None, rows: dict[s
 
 def parse_agent_jsonl(root: Path, cutoff_ts: datetime | None, max_files: int, rows: dict[str, SourceRow], usage_source: str) -> list[str]:
     notes: list[str] = []
-    files = _iter_jsonl_files(root.expanduser(), cutoff_ts, max_files)
+    files = _iter_jsonl_files(root.expanduser(), cutoff_ts, max_files, usage_source)
     if not files:
         notes.append(f"no {usage_source} JSONL files in window: {root.expanduser()}")
         return notes
@@ -394,7 +511,14 @@ def parse_agent_jsonl(root: Path, cutoff_ts: datetime | None, max_files: int, ro
                     # File was kept by the mtime pre-filter, so a ts-less record is
                     # plausibly in-window; count it but track for an honesty note.
                     no_ts_counted += 1
-                for usage_path, usage in _usage_nodes(obj):
+                if usage_source == "Antigravity":
+                    if not _antigravity_response(obj):
+                        continue
+                    usage_nodes = [("", {key: obj.get(key) for key in
+                                         ("input_tokens", "cache_read_tokens", "output_tokens")})]
+                else:
+                    usage_nodes = _usage_nodes(obj)
+                for usage_path, usage in usage_nodes:
                     if usage_path.endswith("/total_token_usage"):
                         current = _to_int(usage.get("total_tokens")) or _usage_total(usage)
                         key = f"{path}:{usage_path}"
@@ -508,6 +632,7 @@ def session_report(argv: list[str]) -> int:
     parser.add_argument("--repo", type=Path, default=REPO_DEFAULT)
     parser.add_argument("--rtk-events", action="append", type=Path, default=None, help="RTK event JSONL/log path; repeatable. Defaults to RTK safety-events then hook-audit.")
     parser.add_argument("--claude-dir", type=Path, default=HOME / ".claude/projects")
+    parser.add_argument("--antigravity-dir", type=Path, default=HOME / ".gemini/antigravity-cli/brain")
     parser.add_argument("--codex-dir", type=Path, default=HOME / ".codex/sessions")
     parser.add_argument("--max-files", type=int, default=200)
     parser.add_argument("--redact", action="store_true", help="kept for CLI clarity; output is redacted by design")
@@ -525,6 +650,7 @@ def session_report(argv: list[str]) -> int:
     notes.extend(parse_agent_jsonl(args.claude_dir, cutoff_ts, args.max_files, rows, "Claude"))
     notes.extend(parse_agent_jsonl(args.codex_dir, cutoff_ts, args.max_files, rows, "Codex"))
 
+    notes.extend(parse_agent_jsonl(args.antigravity_dir, cutoff_ts, args.max_files, rows, "Antigravity"))
     if args.format == "json":
         sys.stdout.write(render_session_json(rows, notes, args.since))
     else:
@@ -534,6 +660,8 @@ def session_report(argv: list[str]) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "skill-report":
+        return skill_report(argv[1:])
     if argv and argv[0] == "session-report":
         return session_report(argv[1:])
     if argv and argv[0] == "audit":

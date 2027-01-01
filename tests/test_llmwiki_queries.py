@@ -117,6 +117,18 @@ class QueriesTest(unittest.TestCase):
             self.assertNotIn(stale, [t["id"] for t in result["doing"]])
             self.assertIn(queued, [t["id"] for t in result["queued"]])
 
+    def test_verified_checkpoint_refreshes_stale_task(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            home, vault = Path(d) / "h", Path(d) / "v"
+            tid = TK.create(home, vault, "p", title="continued", bind_session="s1")
+            page = TK.path_for(vault, tid)
+            meta, body = VIO.read_page(page)
+            meta["last_active"] = recent(20)[:10]
+            VIO.write_page(page, meta, body)
+            TK.checkpoint(vault, tid, "pass", "review")
+            self.assertEqual(QR.status(home, vault, CFG.Config())["doing"][0]["id"], tid)
+            self.assertEqual(VIO.read_page(page)[1], body)
+
     def test_list_open_cap_keeps_the_most_recently_active(self) -> None:
         """The cap must drop the stalest tasks, not the freshest.
 

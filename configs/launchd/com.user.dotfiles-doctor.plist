@@ -4,11 +4,7 @@
 <dict>
   <key>Label</key><string>com.user.dotfiles-doctor</string>
   <!--
-    Weekly check. The root cause of claude-mem falling two months behind was
-    not that the checks were wrong, but that nobody ran anything at all. Run
-    the checks automatically - but leaving the result in a quiet log only would
-    repeat the same failure, so raise a notification only when something is
-    wrong and keep the full output in the log.
+    Run weekly, notify on problems and keep the full output in the log.
 
     The output accumulates instead of being overwritten each week. When things
     started going bad has been the single most useful piece of information in

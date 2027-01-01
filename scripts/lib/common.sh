@@ -19,13 +19,6 @@ NON_INTERACTIVE="${NON_INTERACTIVE:-false}"
 # tools, …) on top of its normal install-if-missing. Default false = pure setup.
 UPGRADE="${UPGRADE:-false}"
 TAG="${TAG:-dotfiles}"
-# Single owner of the `orca serve` port. services.sh passes it to the LaunchAgent
-# through the plist, and doctor.sh checks it; orca-serve-launch.sh only keeps a
-# literal fallback for manual runs (a test keeps that literal equal to this one).
-ORCA_SERVE_PORT="${ORCA_SERVE_PORT:-1533}"
-# Tailnet HTTPS port that `tailscale serve` maps to code-server (127.0.0.1:8088).
-# worktree-open reads the live mapping first and keeps this as its fallback.
-CODE_SERVER_TAILNET_PORT="${CODE_SERVER_TAILNET_PORT:-10000}"
 
 # Colors (no-op when stdout is not a TTY)
 if [ -t 1 ]; then
@@ -309,7 +302,7 @@ ensure_github_release_binary_latest() {
   local destination="$3"
   local name="$4"
   local metadata latest_tag latest_version latest_url current_output current_version
-  local candidate candidate_output candidate_version
+  local candidate candidate_output candidate_version digest
 
   if [ -x "$destination" ] && ! $UPGRADE; then
     info "$name already installed"
@@ -328,7 +321,7 @@ ensure_github_release_binary_latest() {
     return 1
   fi
 
-  if ! metadata="$(curl -fsSL "https://api.github.com/repos/${repo}/releases/latest")"; then
+  if ! metadata="$(curl -q --proto '=https' --proto-redir '=https' -fsSL "https://api.github.com/repos/${repo}/releases/latest")"; then
     warn "$name: failed to query the latest GitHub release"
     return 1
   fi
@@ -350,9 +343,14 @@ ensure_github_release_binary_latest() {
     fi
   fi
 
-  mkdir -p "$(dirname "$destination")"
-  candidate="$(mktemp "${destination}.tmp.XXXXXX")"
-  if ! curl -fsSL "$latest_url" -o "$candidate"; then
+  digest="$(jq -r --arg asset "$asset" '.assets[]? | select(.name == $asset) | .digest // empty' <<< "$metadata")"
+  if [[ "$digest" != sha256:* ]]; then
+    warn "$name: missing release SHA-256; keeping the installed version"
+    return 1
+  fi
+  mkdir -p "$(dirname "$destination")" || return 1
+  candidate="$(mktemp "${destination}.tmp.XXXXXX")" || return 1
+  if ! download_verified "$latest_url" "${digest#sha256:}" "$candidate"; then
     rm -f "$candidate"
     warn "$name: download failed from $latest_url; keeping the installed version"
     return 1
@@ -418,3 +416,20 @@ codex_agents_is_managed() {
 }
 
 export DOTFILES_DIR DRY_RUN NON_INTERACTIVE UPGRADE CODEX_AGENTS_MARKER
+
+# Callers supply a private mktemp file and use it only on success.
+download_verified() {
+  local url="$1" expected="$2" output="$3" actual
+  if [[ ! "$expected" =~ ^[a-f0-9]{64}$ ]]; then
+    warn "Missing or invalid SHA-256 for $url"
+    return 1
+  fi
+  if ! curl -q --proto '=https' --proto-redir '=https' -fsSL "$url" -o "$output"; then
+    warn "Download failed: $url"
+    return 1
+  fi
+  if ! actual="$(shasum -a 256 < "$output")" || [ "${actual%% *}" != "$expected" ]; then
+    warn "SHA-256 mismatch for $url; review upstream changes before updating the pin"
+    return 1
+  fi
+}

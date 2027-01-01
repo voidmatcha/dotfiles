@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 import socket
+import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -16,7 +17,7 @@ _UNSAFE_SLUG = re.compile(r"[^\w가-힣.-]+")
 def safe_slug(raw: str) -> str:
     """Make a value usable as a filename.
 
-    claude-mem's project field carries worktree paths such as
+    Historical project fields can contain worktree paths such as
     'ui-skills/2026-06-27-adcker4'. Used as is, it creates subdirectories, so
     pages scatter and index links break. In the real data 5 of 28 had this shape.
 
@@ -27,12 +28,38 @@ def safe_slug(raw: str) -> str:
     return _UNSAFE_SLUG.sub("-", raw).strip("-") or "unnamed"
 
 
+def project_from_cwd(cwd: str, cfg=None) -> str:
+    """Return the raw project name shared by hooks and incremental ingestion.
+
+    Resolve linked worktrees and nested directories to the primary checkout.
+    Keep explicit aliases and blocked directories intact. Never resolve missing
+    or relative paths from old logs against the collector's working directory.
+    """
+    path = Path(cwd)
+    name = path.name or UNFILED
+    if cfg and (name in cfg.mapping or name in cfg.blocklist):
+        return name
+    if not path.is_absolute() or not path.is_dir():
+        return name
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(path), "rev-parse", "--git-common-dir"],
+            capture_output=True, text=True, env=env, timeout=1,
+        )
+        if result.returncode == 0:
+            common = (path / result.stdout.rstrip("\n")).resolve()
+            if common.name == ".git":
+                return common.parent.name or name
+    except (OSError, subprocess.TimeoutExpired, UnicodeError, RuntimeError):
+        pass
+    return name
+
+
 def host() -> str:
     """A stable short name for this machine.
 
-    Used as the event_id namespace. claude-mem's rowid starts at 1 on every
-    machine, so without mixing in the host, different sessions get the same
-    event_id and one of them quietly disappears through deduplication.
+    Namespace event IDs by host to avoid collisions between machines.
     """
     raw = os.environ.get("LLMWIKI_HOST") or socket.gethostname().split(".")[0]
     return re.sub(r"[^A-Za-z0-9_-]+", "-", raw).strip("-").lower() or "unknown"
@@ -111,7 +138,7 @@ class Config:
     def resolve_project(self, raw: str) -> str:
         """Apply the mapping first, then check the result against the blocklist.
 
-        Blocking only suppresses a page; it does not erase the record. claude-mem
+        Blocking only suppresses a page; it does not erase the record. Historical data
         uses the last name of the session cwd as the project, so starting a
         session outside a project folder attaches a name like 'Documents' or
         'yongjae'. That does not mean junk, it means the starting point was

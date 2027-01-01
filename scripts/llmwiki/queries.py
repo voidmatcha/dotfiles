@@ -47,10 +47,11 @@ def _bindings(home: Path) -> dict[str, dict]:
     return view
 
 
-def _merged(home: Path, cfg=None) -> list[dict]:
+def _merged(home: Path, cfg=None, *, events=None) -> list[dict]:
     """Go through the same normalization as compiler. Skipping the blocklist and
     mapping makes blocked projects reappear on the dashboard."""
-    events, _ = store.read_json(home / "events.ndjson")
+    if events is None:
+        events, _ = store.read_json(home / "events.ndjson")
     if cfg is None:
         return merge.by_session_project(events)
     resolved = [{**e, "project": cfg.project_id(e["project"])} for e in events]
@@ -59,14 +60,17 @@ def _merged(home: Path, cfg=None) -> list[dict]:
 
 def unclassified(home: Path, cfg, project: str | None = None,
                  days: int | None = None) -> list[dict]:
+    return _unclassified(_merged(home, cfg), _bindings(home), cfg, project, days)
+
+
+def _unclassified(rows, binds, cfg, project=None, days=None):
     window = _cutoff(days if days is not None else cfg.unclassified_days)
-    binds = _bindings(home)
     # Same identity rule as everywhere else: rows are canonical, so a hand-typed
     # --project has to go through the mapping and blocklist before it can be
     # compared, or 'Documents' matches nothing.
     wanted = _canonical(cfg, project) if project else None
     out = []
-    for row in _merged(home, cfg):
+    for row in rows:
         binding = binds.get(row["session_id"]) or {}
         if binding.get("task_id") or binding.get("dismissed"):
             continue
@@ -82,11 +86,12 @@ def unclassified(home: Path, cfg, project: str | None = None,
     return sorted(out, key=lambda r: r["at"], reverse=True)
 
 
-def activity(home: Path, cfg) -> list[dict]:
+def activity(home: Path, cfg, *, events=None) -> list[dict]:
     window = _cutoff(cfg.unclassified_days)
-    pending = {r["session_id"] for r in unclassified(home, cfg)}
+    rows = _merged(home, cfg, events=events)
+    pending = {r["session_id"] for r in _unclassified(rows, _bindings(home), cfg)}
     buckets: dict[str, dict] = {}
-    for row in _merged(home, cfg):
+    for row in rows:
         if row["at"] < window:
             continue
         entry = buckets.setdefault(
@@ -130,7 +135,8 @@ def _recency(task: dict) -> str:
     silent disappearance this ordering exists to prevent. status() already falls
     back to created for the same reason.
     """
-    return str(task.get("last_active") or task.get("created") or "")
+    return max(str(task.get("last_active") or task.get("created") or ""),
+               str(task.get("checkpoint_at") or ""))
 
 
 def list_open(vault: Path, project: str | None = None, limit: int = 5,
@@ -155,7 +161,12 @@ def list_open(vault: Path, project: str | None = None, limit: int = 5,
 def brief(rows: list[dict], max_chars: int = 1000) -> str:
     lines, total = [], 0
     for task in rows:
-        line = f"- {task['id']} [{task.get('status', '?')}] {str(task.get('title', ''))[:60]}"
+        title = " ".join(str(task.get("title", "")).split())[:60]
+        line = f"- {task['id']} [{task.get('status', '?')}] {title}"
+        for key, label in (("next_step", "다음"), ("verified", "확인")):
+            value = " ".join(str(task.get(key) or "").split())
+            if value:
+                line += f" · {label}: " + (value if len(value) <= 90 else value[:89] + "…")
         if total + len(line) + 1 > max_chars:
             break
         lines.append(line)
@@ -163,7 +174,7 @@ def brief(rows: list[dict], max_chars: int = 1000) -> str:
     return "\n".join(lines)
 
 
-def live_activity(home: Path) -> dict[str, dict]:
+def live_activity(home: Path, *, events=None) -> dict[str, dict]:
     """Compute the latest activity per task straight from the events.
 
     The frontmatter's last_active is written by compile, and compile only runs at
@@ -172,7 +183,7 @@ def live_activity(home: Path) -> dict[str, dict]:
     """
     binds = _bindings(home)
     out: dict[str, dict] = {}
-    for row in _merged(home):
+    for row in _merged(home, events=events):
         task_id = (binds.get(row["session_id"]) or {}).get("task_id")
         if not task_id:
             continue
@@ -184,9 +195,9 @@ def live_activity(home: Path) -> dict[str, dict]:
     return out
 
 
-def status(home: Path, vault: Path, cfg, live: bool = True) -> dict:
+def status(home: Path, vault: Path, cfg, live: bool = True, *, events=None) -> dict:
     stale_before = _cutoff(cfg.stale_days)[:10]
-    overlay = live_activity(home) if live else {}
+    overlay = live_activity(home, events=events) if live else {}
     doing, stale, queued = [], [], []
     for task in _tasks(vault):
         extra = overlay.get(str(task.get("id", "")))
@@ -199,6 +210,6 @@ def status(home: Path, vault: Path, cfg, live: bool = True) -> dict:
         elif task.get("status") == "doing":
             # With no activity record, judge by the creation date. Otherwise a
             # freshly created task drops straight into the stale warning.
-            seen = str(task.get("last_active") or task.get("created") or "")
+            seen = _recency(task)[:10]
             (stale if seen < stale_before else doing).append(task)
     return {"doing": doing, "stale": stale, "queued": queued}

@@ -67,6 +67,29 @@ metadata:
         report = json.loads(completed.stdout)
         self.assertEqual(report["gaps"], [])
 
+    def test_ignores_source_fields_inside_fenced_examples(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            self.write_skill(
+                root,
+                """---
+name: imported
+description: original fixture with a data example
+---
+# Original skill
+
+```yaml
+source:
+source_kind: career-page
+```
+""",
+            )
+            completed = self.run_audit(root)
+
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        report = json.loads(completed.stdout)
+        self.assertEqual(report["gaps"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

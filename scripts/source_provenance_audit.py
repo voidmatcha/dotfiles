@@ -23,6 +23,14 @@ PROVENANCE_HINT_RE = re.compile(
     r"(?im)(^\s*provenance:|^\s*(?:source|upstream):|dotfiles\.provenance\.upstream)"
 )
 VALID_MODES = {"vendored", "adapted", "inspired-by", "original"}
+FENCED_CODE_RE = re.compile(
+    r"(?ms)^[ \t]*(`{3,}|~{3,})[^\n]*\n.*?^[ \t]*\1[ \t]*$"
+)
+
+
+def prose_only(text: str) -> str:
+    """Remove Markdown code fences before looking for provenance prose."""
+    return FENCED_CODE_RE.sub("", text)
 
 
 def capture(text: str, patterns: list[str]) -> str:
@@ -73,9 +81,10 @@ def audit(root: Path) -> dict[str, Any]:
             seen.add(path)
             scanned += 1
             text = path.read_text(encoding="utf-8", errors="ignore")
-            if not PROVENANCE_HINT_RE.search(text):
+            provenance_text = prose_only(text) if path.suffix.lower() == ".md" else text
+            if not PROVENANCE_HINT_RE.search(provenance_text):
                 continue
-            fields = provenance_fields(text)
+            fields = provenance_fields(provenance_text)
             missing: list[str] = []
             if not fields["mode"]:
                 missing.append("mode")

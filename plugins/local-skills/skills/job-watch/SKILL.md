@@ -1,6 +1,6 @@
 ---
 name: job-watch
-description: Use when refreshing tracked job postings, checking whether a posting is still open, registering a new posting into the vault, or looking for new openings at target companies. Triggers include "채용 공고 갱신", "공고 아직 열려있나", "새 공고 찾아줘", "이 공고 등록해줘", "job posting check", and "구직 현황 업데이트".
+description: "Check or refresh public job postings, register an opening, or find new openings (채용 공고 갱신, 공고 아직 열려있나, 새 공고 찾아줘, 이 공고 등록해줘). Exclude personal application or interview updates (지원 내역, 면접 진행 상황). If 구직 현황 is ambiguous, clarify before fetching."
 ---
 
 # job-watch
@@ -13,6 +13,8 @@ and **they are different in kind.**
 | Status refresh | Deterministic | Script |
 | Registering a posting | Semi-deterministic | Script + a human gap analysis |
 | Finding new postings | Requires judgement | Research, then **a human approves** |
+
+For personal progress, follow the vault’s own instructions for the application record. Do not fetch postings or infer an application stage.
 
 The data model lives in the vault, in [[2026-08-15-archive-schema]].
 
@@ -29,7 +31,7 @@ What the script does:
 
 - 404/410 → `status: closed` plus `closed_reason`
 - Body changed → **appends a new snapshot** at `library/jobs/<slug>/<date>.md`
-  (it does not overwrite)
+  with a suffix for later changes on the same day, such as `-000002.md`
 - No change → refreshes `checked`
 - **Timeout, 403, or a failed fetch → the note is left untouched.** Only a log line
   is emitted
@@ -50,11 +52,11 @@ alongside it.** Collecting without translating just piles up English source text
 that nobody reads.
 
 ```
-library/jobs/<posting>/<date>.md        original (leave it alone)
-library/jobs/<posting>/ko/<date>.md     translation
+library/jobs/<posting>/<snapshot>.md        original (leave it alone)
+library/jobs/<posting>/ko/<snapshot>.md     translation
 ```
 
-The viewer appends the translation below the original automatically. **Mixing the
+Copy the exact snapshot filename printed by the check, including any same-day suffix, into `ko/`. The viewer appends the translation below the original automatically. **Mixing the
 translation into the original file makes every subsequent run report 'changed'.**
 
 Translation policy:

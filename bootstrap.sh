@@ -1,7 +1,7 @@
 #!/bin/bash
 # bootstrap.sh — one-shot entry point for a fresh macOS machine.
 #
-#   curl -fsSL https://raw.githubusercontent.com/voidmatcha/dotfiles/main/bootstrap.sh | bash
+#   bash ./bootstrap.sh  # Use a reviewed local copy.
 #
 # What it does:
 #   1. Make sure git is available (installs Xcode Command Line Tools if missing).

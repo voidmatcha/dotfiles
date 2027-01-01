@@ -7,10 +7,6 @@
     Read-only viewer. Moved here from a tmux session - closing the window or
     rebooting made it disappear, and when it died nobody knew.
 
-    Binds to localhost only. tailnet exposure is handled up front by
-    `tailscale serve`; this process is never opened directly to the outside.
-    Funnel is not used.
-
     Python resolution is needed here for the same reason as the nightly job
     plist: launchd does not read ~/.zshrc, so it picks up 3.9, which has no
     tomllib.

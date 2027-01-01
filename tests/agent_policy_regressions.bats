@@ -4,7 +4,7 @@ setup() {
   REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
 }
 
-@test "Claude keeps its default model at medium effort and Codex defaults to Sol medium" {
+@test "Claude and Codex leave models unpinned and preserve effort defaults" {
   python3 - "$REPO_ROOT" <<'PY'
 import json
 import sys
@@ -15,15 +15,16 @@ root = Path(sys.argv[1])
 claude = json.loads((root / "configs/claude-settings.json").read_text())
 codex = tomllib.loads((root / "configs/codex/config.toml").read_text())
 
+assert claude["autoMemoryEnabled"] is False
 assert "model" not in claude
-assert claude["effortLevel"] == "medium"
-assert codex["model"] == "gpt-5.6-sol"
+assert claude["effortLevel"] == "high"
+assert "model" not in codex
 assert codex["model_reasoning_effort"] == "medium"
 assert codex["features"]["multi_agent_v2"] == {
     "enabled": True,
     "max_concurrent_threads_per_session": 6,
 }
-assert codex["agents"]["default_subagent_model"] == "gpt-5.6-sol"
+assert "default_subagent_model" not in codex["agents"]
 assert codex["agents"]["default_subagent_reasoning_effort"] == "medium"
 assert "max_depth" not in codex["agents"]
 assert "max_threads" not in codex["agents"]
@@ -42,6 +43,23 @@ codex = (root / "configs/codex/AGENTS.md").read_text()
 
 assert claude.splitlines()[-1] == "@~/.agent/AGENTS.md"
 assert len(claude.splitlines()) <= 8
+assert all(".tessl/" not in rules for rules in (claude, shared, codex))
+assert all(name not in claude for name in ("Sonnet", "Opus"))
+assert "Default to medium" not in shared
+assert "two review rounds" not in shared
+assert "Zero executed cases" in shared
+assert "Zero executed cases" not in codex
+assert "agent-workspace dashboard" in shared
+assert "never attach files or share paths, asset links" in shared
+assert "verified authenticated access before remote preview" in shared
+assert "Skip standalone questions" in shared
+assert "before editing or delegating" in shared
+assert "reuse a matching active ID" in shared
+assert "new --project" in shared and "begin ID" in shared
+assert "Skip writes for read-only requests" in shared
+assert "backlog checkpoint" in shared
+assert "agent-workspace target" in shared and "orchestrator_capabilities" in shared
+assert "GPT-6" not in codex
 assert "Fable is opt-in" in claude
 assert "Ultra" not in claude
 assert "mem-search" not in shared
@@ -60,6 +78,11 @@ PY
   [ "$status" -eq 0 ]
 }
 
+@test "Claude keeps local session transcripts for long-term recovery" {
+  run jq -e '.cleanupPeriodDays == 36500' "$REPO_ROOT/configs/claude-settings.json"
+  [ "$status" -eq 0 ]
+}
+
 @test "Claude keeps only the deliberate global plugin surface" {
   python3 - "$REPO_ROOT" <<'PY'
 import json
@@ -71,13 +94,11 @@ plugins = json.loads(
 )["enabledPlugins"]
 
 assert plugins == {
-    "claude-hud@claude-hud": True,
     "local-skills@dotfiles-local": True,
     "security-guidance@claude-plugins-official": True,
     "pyright-lsp@claude-plugins-official": True,
     "typescript-lsp@claude-plugins-official": True,
     "jdtls-lsp@claude-plugins-official": True,
-    "ui-clone-skills@voidmatcha": True,
 }
 
 settings = json.loads(
@@ -107,24 +128,24 @@ assert "cat/head/tail" in guide
 PY
 }
 
-@test "Claude subagents use role-appropriate model and effort" {
+@test "Claude subagents leave models unpinned and retain role-specific effort" {
   python3 - "$REPO_ROOT" <<'PY'
 import sys
 from pathlib import Path
 
 root = Path(sys.argv[1]) / "configs/agents"
 expected = {
-    "critic.md": ("opus", "high"),
-    "debugger.md": ("opus", "high"),
-    "security-reviewer.md": ("opus", "high"),
-    "test-engineer.md": ("sonnet", "medium"),
-    "git-master.md": ("sonnet", "low"),
-    "scout.md": ("haiku", "low"),
+    "critic.md": "high",
+    "debugger.md": "high",
+    "security-reviewer.md": "high",
+    "test-engineer.md": "high",
+    "git-master.md": "high",
+    "scout.md": "low",
 }
 
-for name, (model, effort) in expected.items():
+for name, effort in expected.items():
     header = (root / name).read_text().split("---", 2)[1]
-    assert f"model: {model}\n" in header, name
+    assert not any(line.strip().startswith("model:") for line in header.splitlines()), name
     assert f"effort: {effort}\n" in header, name
 PY
 }
@@ -138,9 +159,9 @@ PY
   grep -Fq 'rtk init --global --hook-only' "$dev"
   run grep -Fq 'rtk init --global;' "$dev"
   [ "$status" -ne 0 ]
-  grep -Fq 'restore_ui_clone_plugin_policy' "$REPO_ROOT/scripts/claude.sh"
-  grep -Fq 'UI_CLONE_SKIP_HOOK_PROBE=1' "$REPO_ROOT/scripts/claude.sh"
-  grep -Fq 'cleanup_ui_clone_staging_venv' "$REPO_ROOT/scripts/claude.sh"
+  # The external installer owns its policy, hook probe and staging environment.
+  run grep -Ei 'ui[_-]clone|UI_CLONE_SKIP_HOOK_PROBE' "$REPO_ROOT/scripts/claude.sh"
+  [ "$status" -eq 1 ]
   # Match the removed source text literally.
   # shellcheck disable=SC2016
   run grep -Fq 'rm -rf "$claude_plugin_source/.venv"' "$REPO_ROOT/scripts/claude.sh"
@@ -149,7 +170,7 @@ PY
 
 @test "Korean translation review routes through gyojeong" {
   shared="$REPO_ROOT/configs/AGENTS.md"
-  readme="$REPO_ROOT/README.md"
+  readme="$REPO_ROOT/REFERENCE.md"
 
   grep -Fq 'gyojeong' "$shared"
   grep -Fq 'gyojeong' "$readme"
@@ -170,4 +191,14 @@ refresh = script.index(
 )
 assert start < refresh < update
 PY
+}
+
+@test "T3 separates one-off delegation from resumable user-requested threads" {
+  rules="$REPO_ROOT/configs/AGENTS.md"
+  grep -Fq 'one-off reviews' "$rules"
+  grep -Fq 'only when the user requests a separate thread' "$rules"
+  grep -Fq 'Reuse matching threads' "$rules"
+  grep -Fq 'notifyOnCompletion' "$rules"
+  grep -Fq 'after reset' "$rules"
+  ! grep -Fq 'always launch a new thread' "$rules"
 }

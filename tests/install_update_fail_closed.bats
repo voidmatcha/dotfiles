@@ -448,7 +448,7 @@ JSON
   cat > "$fakebin/curl" <<'SH'
 #!/bin/bash
 dest="${@: -1}"
-printf '%s\n' 'name: grill-me' > "$dest"
+printf '%s\n' "name: $(basename "$(dirname "$2")")" > "$dest"
 SH
   make_executable "$fakebin/curl"
 
@@ -513,7 +513,7 @@ JSON
     > "$home/.claude/plugins/installed_plugins.json"
   cat > "$fakebin/curl" <<'SH'
 #!/bin/bash
-printf '%s\n' 'name: grill-me' > "${@: -1}"
+printf '%s\n' "name: $(basename "$(dirname "$2")")" > "${@: -1}"
 SH
   cat > "$fakebin/claude" <<'SH'
 #!/bin/bash
@@ -587,14 +587,9 @@ SH
 
 prepare_claude_fixture() {
   local root="$1" home="$2" fakebin="$3" mcp_json="$4"
-  mkdir -p "$root/configs" "$root/scripts" "$home/.claude/plugins/session-wrap" \
-    "$home/.local/share/ui-clone-skills/.claude-plugin" "$fakebin"
+  mkdir -p "$root/configs" "$root/scripts" "$home/.claude/plugins/session-wrap" "$fakebin"
   printf '%s\n' "$mcp_json" > "$root/configs/mcp.json"
   cat > "$root/scripts/skills.sh" <<'SH'
-#!/bin/bash
-exit 0
-SH
-  cat > "$home/.local/share/ui-clone-skills/install.sh" <<'SH'
 #!/bin/bash
 exit 0
 SH
@@ -649,7 +644,6 @@ fi
 exit 0
 SH
   chmod +x "$root/scripts/skills.sh" \
-    "$home/.local/share/ui-clone-skills/install.sh" \
     "$fakebin/skills" "$fakebin/git" "$fakebin/claude"
 }
 
@@ -680,8 +674,11 @@ SH
     '{"mcpServers":{"prereq-test":{"type":"http","url":"https://example.test"}}}'
   printf '%s\n' '{"mcpServers":{}}' > "$home/.claude.json"
 
+  # macOS ships jq in /usr/bin alongside tools required by the installer.
+  for tool in dirname basename mktemp grep sed awk tr cut head find sort python3; do
+    ln -s "$(command -v "$tool")" "$fakebin/$tool"
+  done
   run env HOME="$home" DOTFILES_DIR="$root" \
-    UI_CLONE_INSTALL_DIR="$home/.local/share/ui-clone-skills" \
     NON_INTERACTIVE=true PATH="$fakebin:/bin" CALL_LOG="$log" \
     bash "$REPO_ROOT/scripts/claude.sh"
 
@@ -704,7 +701,6 @@ SH
 JSON
 
   run env -u FIGMA_API_KEY HOME="$home" DOTFILES_DIR="$root" \
-    UI_CLONE_INSTALL_DIR="$home/.local/share/ui-clone-skills" \
     NON_INTERACTIVE=true PATH="$fakebin:$PATH" CALL_LOG="$log" \
     bash "$REPO_ROOT/scripts/claude.sh"
 
@@ -729,7 +725,6 @@ JSON
 JSON
 
   run env HOME="$home" DOTFILES_DIR="$root" \
-    UI_CLONE_INSTALL_DIR="$home/.local/share/ui-clone-skills" \
     NON_INTERACTIVE=true PATH="$fakebin:$PATH" CALL_LOG="$log" \
     bash "$REPO_ROOT/scripts/claude.sh"
 
@@ -750,7 +745,6 @@ JSON
   printf '%s\n' '{"mcpServers":{}}' > "$home/.claude.json"
 
   run env HOME="$home" DOTFILES_DIR="$root" \
-    UI_CLONE_INSTALL_DIR="$home/.local/share/ui-clone-skills" \
     NON_INTERACTIVE=true PATH="$fakebin:$PATH" CALL_LOG="$log" \
     bash "$REPO_ROOT/scripts/claude.sh"
 
@@ -771,7 +765,6 @@ JSON
   printf '%s\n' '{"mcpServers":{}}' > "$home/.claude.json"
 
   run env HOME="$home" DOTFILES_DIR="$root" \
-    UI_CLONE_INSTALL_DIR="$home/.local/share/ui-clone-skills" \
     NON_INTERACTIVE=true PATH="$fakebin:$PATH" CALL_LOG="$log" \
     bash "$REPO_ROOT/scripts/claude.sh"
 
@@ -792,7 +785,6 @@ JSON
 JSON
 
   run env HOME="$home" DOTFILES_DIR="$root" \
-    UI_CLONE_INSTALL_DIR="$home/.local/share/ui-clone-skills" \
     NON_INTERACTIVE=true PATH="$fakebin:$PATH" CALL_LOG="$log" \
     bash "$REPO_ROOT/scripts/claude.sh"
 
@@ -812,7 +804,6 @@ JSON
   printf '%s\n' '{"mcpServers":{}}' > "$home/.claude.json"
 
   run env HOME="$home" DOTFILES_DIR="$root" \
-    UI_CLONE_INSTALL_DIR="$home/.local/share/ui-clone-skills" \
     NON_INTERACTIVE=true PATH="$fakebin:$PATH" CALL_LOG="$log" \
     bash "$REPO_ROOT/scripts/claude.sh"
 

@@ -8,10 +8,8 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from urllib.parse import quote
-from urllib.parse import urlparse
+from urllib.parse import quote, urlsplit
 
-DEFAULT_PORT = "10000"
 LOCAL_FALLBACK = "http://127.0.0.1:8088"
 
 
@@ -20,26 +18,6 @@ def run(cmd: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[
         return subprocess.run(cmd, cwd=cwd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except FileNotFoundError as exc:
         return subprocess.CompletedProcess(cmd, 127, "", str(exc))
-
-
-def tailscale_host() -> str:
-    override = os.environ.get("CODE_SERVER_TAILSCALE_HOST", "").strip().rstrip(".")
-    if override:
-        return override
-
-    status = run(["tailscale", "status", "--json"])
-    if status.returncode == 0 and status.stdout.strip():
-        try:
-            dns = ((json.loads(status.stdout).get("Self") or {}).get("DNSName") or "").strip().rstrip(".")
-            if dns:
-                return dns
-        except json.JSONDecodeError:
-            pass
-
-    ip = run(["tailscale", "ip", "-4"])
-    if ip.returncode == 0:
-        return ip.stdout.strip().splitlines()[0] if ip.stdout.strip() else ""
-    return ""
 
 
 def local_bind_base() -> str:
@@ -57,49 +35,11 @@ def local_bind_base() -> str:
     return f"http://{addr}" if addr else LOCAL_FALLBACK
 
 
-def tailscale_serve_base(local_base: str) -> str:
-    """Return the public Serve URL proxying the configured code-server bind."""
-    status = run(["tailscale", "serve", "status", "--json"])
-    if status.returncode != 0 or not status.stdout.strip():
-        return ""
-    try:
-        payload = json.loads(status.stdout)
-        web = payload.get("Web") or {}
-        tcp_config = payload.get("TCP") or {}
-    except json.JSONDecodeError:
-        return ""
-
-    target = urlparse(local_base)
-    target_host = target.hostname or ""
-    target_port = target.port
-    for public, config in web.items():
-        handlers = (config or {}).get("Handlers") or {}
-        for handler in handlers.values():
-            proxy = (handler or {}).get("Proxy") or ""
-            parsed = urlparse(proxy)
-            proxy_host = parsed.hostname or ""
-            same_loopback = {target_host, proxy_host} <= {"127.0.0.1", "localhost"}
-            if target_port == parsed.port and (target_host == proxy_host or same_loopback):
-                port = public.rsplit(":", 1)[-1]
-                protocol = tcp_config.get(port) or {}
-                scheme = "https" if protocol.get("HTTPS") else "http"
-                return f"{scheme}://{public}"
-    return ""
-
-
 def base_url() -> str:
     explicit = os.environ.get("CODE_SERVER_BASE_URL", "").strip()
     if explicit:
         return explicit.rstrip("/")
-    local_base = local_bind_base().rstrip("/")
-    detected = tailscale_serve_base(local_base)
-    if detected:
-        return detected
-    host = tailscale_host()
-    if host:
-        port = os.environ.get("CODE_SERVER_TAILSCALE_PORT", DEFAULT_PORT).strip() or DEFAULT_PORT
-        return f"https://{host}:{port}"
-    return local_base
+    return local_bind_base().rstrip("/")
 
 
 def git_root(path: Path) -> Path | None:
@@ -125,7 +65,11 @@ def parse_worktrees(root: Path) -> list[dict[str, str]]:
         cur[key] = value or "true"
     if cur:
         records.append(cur)
-    return [r for r in records if "worktree" in r and "bare" not in r]
+    return [
+        r for r in records
+        if "worktree" in r and "bare" not in r and "prunable" not in r
+        and Path(r["worktree"]).is_dir()
+    ]
 
 
 def folder_url(path: Path, base: str) -> str:
@@ -151,24 +95,48 @@ def workspace_url(root: Path, base: str) -> str:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("path", nargs="?", default=".", help="Folder or git worktree path")
+    parser.add_argument("path", nargs="?", help="Folder (defaults to the current Git root or cwd)")
     parser.add_argument("--all", action="store_true", help="Build a multi-root workspace URL for all git worktrees")
-    parser.add_argument("--base", action="store_true", help="Print only the detected code-server base URL")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--t3", action="store_true", help="Print T3 preview_open arguments for the local server")
+    output.add_argument("--base", action="store_true", help="Print only the detected code-server base URL")
     args = parser.parse_args(argv)
 
-    base = base_url()
+    # The T3 client forwards a port on this environment, not an external URL.
+    base = local_bind_base() if args.t3 else base_url()
+    if args.t3:
+        endpoint = urlsplit(base)
+        try:
+            port = endpoint.port
+        except ValueError as exc:
+            parser.error(str(exc))
+        if endpoint.hostname not in {"127.0.0.1", "localhost", "::1"} or not port:
+            parser.error("T3 requires a local code-server bind address and port")
     if args.base:
         print(base)
         return 0
 
-    path = Path(args.path).expanduser().resolve()
+    path = Path(args.path).expanduser().resolve() if args.path is not None else Path.cwd()
+    if not path.is_dir():
+        parser.error("expected an existing folder or checkout")
+    if args.path is None:
+        root = git_root(path)
+        t3_home = Path(os.environ.get("T3CODE_HOME") or Path.home() / ".t3").expanduser()
+        if root is None and (t3_home / "scratch").resolve() in path.parents:
+            parser.error("T3 scratch has no Git checkout; pass the active checkout path explicitly")
+        path = root or path
     if args.all:
         root = git_root(path)
         if root is None:
             raise SystemExit(f"not inside a git repo: {path}")
-        print(workspace_url(root, base))
+        url = workspace_url(root, base)
     else:
-        print(folder_url(path, base))
+        url = folder_url(path, base)
+    if args.t3:
+        target = {"kind": "environment-port", "port": port, "path": url[len(base):]}
+        print(json.dumps({"target": target, "reuseExistingTab": False}))
+    else:
+        print(url)
     return 0
 
 

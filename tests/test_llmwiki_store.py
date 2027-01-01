@@ -47,10 +47,10 @@ class StoreTest(unittest.TestCase):
             self.assertEqual(ST.load_state(p)["task_counter"], 0)
 
             def bump(s: dict) -> None:
-                s["watermark"]["claude-mem"] = 42
+                s["watermark"]["fixture"] = 42
 
             ST.update_state(p, bump)
-            self.assertEqual(ST.load_state(p)["watermark"]["claude-mem"], 42)
+            self.assertEqual(ST.load_state(p)["watermark"]["fixture"], 42)
 
     def test_read_json_raw_keeps_the_unparsable_line(self) -> None:
         with tempfile.TemporaryDirectory() as d:

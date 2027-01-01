@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import re
-import pathlib
 import subprocess
 import sys
 from datetime import date
@@ -67,7 +66,7 @@ def fetch(url: str) -> tuple[str | None, str]:
     return r.stdout, "ok"
 
 
-def link_snapshot(text: str, slug: str, url: str, day: str) -> str:
+def link_snapshot(text: str, slug: str, url: str, snapdir: Path) -> str:
     """Keep the note's ## 원본 section up to date.
 
     The posting URL must always be there, even when there is no snapshot.
@@ -77,7 +76,6 @@ def link_snapshot(text: str, slug: str, url: str, day: str) -> str:
     """
     label = re.sub(r"^https?://(www\.)?", "", url).rstrip("/")
     lines = [f"- [공고 페이지]({url})" if url.startswith("http") else "- 공고 URL 없음"]
-    snapdir = pathlib.Path(SNAP_ROOT) / slug
     if snapdir.is_dir():
         for x in sorted((f.stem for f in snapdir.glob("*.md")), reverse=True):
             lines.append(f"- [[library/jobs/{slug}/{x}|수집 {x}]]")
@@ -90,7 +88,21 @@ def link_snapshot(text: str, slug: str, url: str, day: str) -> str:
 
 
 SENTINEL = "<!--원문-->"
-SNAP_ROOT = "library/jobs"
+
+
+def append_snapshot(directory: Path, today: str, content: str) -> Path:
+    """Keep the first date-only filename and sort subsequent captures by stem."""
+    directory.mkdir(parents=True, exist_ok=True)
+    number = 1
+    while True:
+        stem = today if number == 1 else f"{today}-{number:06d}"
+        path = directory / f"{stem}.md"
+        try:
+            with path.open("x", encoding="utf-8") as output:
+                output.write(content)
+            return path
+        except FileExistsError:
+            number += 1
 
 
 def wrap(body: str, slug: str, url: str, day: str) -> str:
@@ -239,7 +251,7 @@ def main() -> int:
             continue
 
         snapdir = vault / "library" / "jobs" / slug
-        snaps = sorted(snapdir.glob("*.md")) if snapdir.exists() else []
+        snaps = sorted(snapdir.glob("*.md"), key=lambda f: f.stem)
         latest = content_of(snaps[-1].read_text(encoding="utf-8")) if snaps else None
 
         ok, why = looks_like_posting(body)
@@ -248,31 +260,24 @@ def main() -> int:
             counts["bad"] = counts.get("bad", 0) + 1
             continue
 
-        if latest is None:
-            print(f"  first {slug}: 최초 스냅샷 생성")
-            counts["first"] += 1
-            if not args.dry_run:
-                snapdir.mkdir(parents=True, exist_ok=True)
-                (snapdir / f"{today}.md").write_text(wrap(body, slug, url, today), encoding="utf-8")
-                t = set_fm(set_fm(text, "checked", today), "updated", today)
-                note.write_text(link_snapshot(t, slug, url, today), encoding="utf-8")
-            continue
-
-        if normalize(latest) == normalize(body):
+        if latest is not None and normalize(latest) == normalize(body):
             print(f"  ok    {slug}")
             counts["ok"] += 1
             if not args.dry_run:
                 note.write_text(set_fm(text, "checked", today), encoding="utf-8")
             continue
 
-        print(f"  CHANGED {slug}: 스냅샷 추가 → library/jobs/{slug}/{today}.md")
-        counts["changed"] += 1
-        if not args.dry_run:
-            (snapdir / f"{today}.md").write_text(wrap(body, slug, url, today), encoding="utf-8")
-            t = set_fm(text, "changed_on", today)
-            t = set_fm(t, "checked", today)
-            t = set_fm(t, "updated", today)
-            note.write_text(link_snapshot(t, slug, url, today), encoding="utf-8")
+        kind = "first" if latest is None else "changed"
+        counts[kind] += 1
+        label = "first" if latest is None else "CHANGED"
+        if args.dry_run:
+            print(f"  {label} {slug}: 새 스냅샷 예정")
+            continue
+        snapshot = append_snapshot(snapdir, today, wrap(body, slug, url, today))
+        print(f"  {label} {slug}: {snapshot.relative_to(vault)}")
+        t = set_fm(text, "changed_on", today) if latest is not None else text
+        t = set_fm(set_fm(t, "checked", today), "updated", today)
+        note.write_text(link_snapshot(t, slug, url, snapdir), encoding="utf-8")
 
     print()
     print(f"확인 {len(jobs)}건 · 변화없음 {counts['ok']} · 최초수집 {counts['first']} · "

@@ -4,11 +4,8 @@ TAG="services"
 # shellcheck source=scripts/lib/common.sh
 source "$(cd "$(dirname "$0")" && pwd)/lib/common.sh"
 
-# Installs LaunchAgents for code-server, orca serve, and caffeinate, but skips loading LaunchAgents when dependencies are missing.
-# Each installed service runs at
-# login and is auto-restarted (KeepAlive=true). code-server binds to 127.0.0.1 (kernel-
-# level isolation) and is exposed via `tailscale serve` so the public-facing
-# transport is HTTPS over the tailnet (cert from Tailscale, not from the app).
+# Installs LaunchAgents for code-server and caffeinate, but skips loading LaunchAgents when dependencies are missing.
+# Services start at login. Keep code-server on loopback.
 
 LAUNCH_AGENTS_DIR="$HOME/Library/LaunchAgents"
 
@@ -40,8 +37,6 @@ install_agent() {
   install -m 755 "$wrapper_src" "$wrapper_dst"
   sed -e "s|__WRAPPER_PATH__|$wrapper_dst|g" \
       -e "s|__HOME__|$HOME|g" \
-      -e "s|__ORCA_SERVE_PORT__|$ORCA_SERVE_PORT|g" \
-      -e "s|__ORCA_BIN__|$(printf '%s' "$ORCA_BIN" | sed 's/[&|\\]/\\&/g')|g" \
       "$plist_src" > "$plist_dst"
   if ! plutil -lint "$plist_dst" >/dev/null; then
     warn "Rendered LaunchAgent plist is invalid: $plist_dst"
@@ -98,7 +93,7 @@ EOF
   fi
 elif ! grep -Eq '^[[:space:]]*bind-addr:[[:space:]]*127\.0\.0\.1:8088[[:space:]]*$' "$CODE_SERVER_CONFIG"; then
   warn "$CODE_SERVER_CONFIG does not bind to 127.0.0.1:8088."
-  warn "For tailnet-only access, set: bind-addr: 127.0.0.1:8088"
+  warn "For local access, set: bind-addr: 127.0.0.1:8088"
 fi
 
 # Always lock the password file down — the chmod inside the scaffold branch
@@ -116,74 +111,15 @@ else
   warn "Skipping code-server LaunchAgent because code-server is not available."
 fi
 
-# ── orca: headless runtime server (the app is installed manually: no Homebrew cask) ──
-# The LaunchAgent gets this same path, so an Orca.app outside /Applications works.
-ORCA_BIN="${ORCA_BIN:-/Applications/Orca.app/Contents/Resources/bin/orca}"
-if [ -x "$ORCA_BIN" ] || $DRY_RUN; then
-  install_agent "com.user.orca-serve" \
-                "$DOTFILES_DIR/configs/com.user.orca-serve.plist" \
-                "$DOTFILES_DIR/scripts/orca-serve-launch.sh"
-  # Orca's own /usr/local/bin/orca can be a root-owned mode-700 symlink that the
-  # user cannot readlink, so the launcher fails to find Orca.app. ~/.local/bin
-  # precedes /usr/local/bin on PATH; a user-owned link there shadows it.
-  orca_cli="$ORCA_BIN"
-  # Only create or refresh a link we own: a missing path, or a symlink already
-  # pointing into an Orca.app. Anything else the user put there is kept.
-  orca_link="$HOME/.local/bin/orca"
-  orca_link_target="$(readlink "$orca_link" 2>/dev/null || true)"
-  if [ -e "$orca_link" ] || [ -L "$orca_link" ]; then
-    case "$orca_link_target" in
-      "$ORCA_BIN"|*/Orca.app/Contents/Resources/bin/orca) orca_link_ours=true ;;
-      *) orca_link_ours=false ;;
-    esac
-  else
-    orca_link_ours=true
-  fi
-  if ! $orca_link_ours; then
-    warn "Keeping existing $orca_link (not an Orca.app link); Orca CLI may resolve elsewhere on PATH."
-  elif $DRY_RUN; then
-    info "[dry-run] ln -sfn $orca_cli $orca_link"
-  else
-    mkdir -p "$HOME/.local/bin"
-    ln -sfn "$orca_cli" "$orca_link"
-  fi
-else
-  warn "Skipping orca-serve LaunchAgent because Orca.app is not installed (no Homebrew cask; get it from https://github.com/stablyai/orca/releases)."
-fi
-
 # ── caffeinate: keep the Mac awake on AC for remote access ──
 # caffeinate is built into macOS (no install, no sudo). `-s` prevents system sleep
 # only on AC power (battery still sleeps), and the assertion exists only while the
-# process runs — so this LaunchAgent keeps Tailscale SSH / code-server / orca serve
+# process runs — so this LaunchAgent keeps code-server
 # reachable without any persistent pmset change. (Lid-closed sleep is not covered;
 # that needs `sudo pmset -c disablesleep 1`.)
 install_agent "com.user.caffeinate" \
               "$DOTFILES_DIR/configs/com.user.caffeinate.plist" \
               "$DOTFILES_DIR/scripts/caffeinate-launch.sh"
 
-# ── Auto-attach to tailnet via tailscale serve ──
-# `tailscale serve` config is persisted by tailscaled, so re-running with the
-# same args is a no-op. It is on by default (tailnet-only; Funnel is never used)
-# and skipped quietly when Tailscale is missing or logged out. Opt out with
-# ENABLE_TAILSCALE_SERVE=0. Keep Tailscale ACLs limited to your own devices.
-if $DRY_RUN; then
-  info "[dry-run] tailscale serve is on by default; opt out with ENABLE_TAILSCALE_SERVE=0"
-  info "[dry-run] tailscale serve --bg --https=$CODE_SERVER_TAILNET_PORT --set-path=/ http://localhost:8088"
-  info "[dry-run] tailscale serve --bg --https=$ORCA_SERVE_PORT --set-path=/ http://127.0.0.1:$ORCA_SERVE_PORT"
-elif [ "${ENABLE_TAILSCALE_SERVE:-1}" = "1" ] && command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; then
-  tailscale serve --bg --https="$CODE_SERVER_TAILNET_PORT" --set-path=/ http://localhost:8088     || warn "tailscale serve (code-server) failed — run manually after login"
-  tailscale serve --bg --https="$ORCA_SERVE_PORT" --set-path=/ "http://127.0.0.1:$ORCA_SERVE_PORT" || warn "tailscale serve (orca) failed — run manually after login"
-  info "Tailnet exposure: code-server on :$CODE_SERVER_TAILNET_PORT, orca on :$ORCA_SERVE_PORT (HTTPS via *.ts.net cert)"
-else
-  if [ "${ENABLE_TAILSCALE_SERVE:-1}" != "1" ]; then
-    warn "Skipping tailscale serve config (ENABLE_TAILSCALE_SERVE=0)."
-  else
-    warn "Tailscale not installed or not logged in — skipping serve config."
-  fi
-  warn "Run after login if desired:"
-  warn "  bash scripts/services.sh"
-  warn "  tailscale serve --bg --https=$CODE_SERVER_TAILNET_PORT --set-path=/ http://localhost:8088"
-  warn "  tailscale serve --bg --https=$ORCA_SERVE_PORT --set-path=/ http://127.0.0.1:$ORCA_SERVE_PORT"
-fi
 
 info "services setup done"

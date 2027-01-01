@@ -59,9 +59,8 @@ echo "  5. Git — config + SSH keys (git.sh)"
 echo "  6. dotfiles symlinks"
 echo "  7. Claude Code setup (claude.sh)"
 echo "  8. Codex CLI setup (codex.sh)"
-echo "  9. Tailscale VPN + Tailscale SSH (tailscale.sh)"
-echo " 10. orca serve + code-server + caffeinate LaunchAgents (services.sh)"
-echo " 11. Company overlay (only if the company/ submodule is initialized)"
+echo "  9. code-server + caffeinate LaunchAgents (services.sh)"
+echo " 10. Company overlay (only if the company/ submodule is initialized)"
 echo ""
 
 if $ASSUME_YES; then
@@ -75,23 +74,23 @@ else
 fi
 
 # ── 1. Homebrew ──
-info "1/11 Installing Homebrew & apps..."
+info "1/10 Installing Homebrew & apps..."
 bash "$DOTFILES_DIR/scripts/brew.sh"
 
 # ── 2. macOS settings ──
-info "2/11 Applying macOS system settings..."
+info "2/10 Applying macOS system settings..."
 bash "$DOTFILES_DIR/scripts/macos.sh"
 
 # ── 3. Dev environment ──
-info "3/11 Setting up dev environment..."
+info "3/10 Setting up dev environment..."
 bash "$DOTFILES_DIR/scripts/dev.sh"
 
 # ── 4. Shell ──
-info "4/11 Configuring shell environment..."
+info "4/10 Configuring shell environment..."
 bash "$DOTFILES_DIR/scripts/shell.sh"
 
 # ── 5. Git ──
-info "5/11 Configuring Git..."
+info "5/10 Configuring Git..."
 bash "$DOTFILES_DIR/scripts/git.sh"
 
 # Pre-push validation hook: lefthook runs scripts/verify.sh before every push so
@@ -103,7 +102,7 @@ else
 fi
 
 # ── 6. Symlinks ──
-info "6/11 Creating dotfiles symlinks..."
+info "6/10 Creating dotfiles symlinks..."
 
 link_file "$DOTFILES_DIR/configs/.zshrc"              "$HOME/.zshrc"
 link_file "$DOTFILES_DIR/configs/.gitconfig"           "$HOME/.gitconfig"
@@ -216,18 +215,6 @@ elif command -v launchctl >/dev/null 2>&1; then
     "$HOME/Library/LaunchAgents/com.user.dotfiles-doctor.plist" || true
 fi
 
-# 읽기 전용 뷰어를 tailnet 에만 연다. Funnel(공개)은 쓰지 않는다.
-# Publishing is opt-in, the same gate scripts/services.sh uses. The vault holds
-# personal notes, so reaching the tailnet must be a decision, not a side effect
-# of running the installer.
-if $DRY_RUN; then
-  info "[dry-run] llmwiki viewer publish opt-in is ENABLE_TAILSCALE_SERVE=1"
-  info "[dry-run] tailscale serve --bg --https=8391 http://127.0.0.1:8391"
-elif [ "${ENABLE_TAILSCALE_SERVE:-0}" = "1" ] && command -v tailscale >/dev/null 2>&1; then
-  tailscale serve status 2>/dev/null | grep -q ":8391" \
-    || tailscale serve --bg --https=8391 http://127.0.0.1:8391 >/dev/null 2>&1 \
-    || warn "could not publish llmwiki viewer on the tailnet"
-fi
 link_file "$DOTFILES_DIR/configs/agents/scout.md"     "$HOME/.claude/agents/scout.md"
 link_file "$DOTFILES_DIR/configs/agents/critic.md"    "$HOME/.claude/agents/critic.md"
 link_file "$DOTFILES_DIR/configs/agents/debugger.md"  "$HOME/.claude/agents/debugger.md"
@@ -246,25 +233,25 @@ ensure_dir "$RTK_CONFIG_DIR"
 link_file "$DOTFILES_DIR/configs/rtk-config.toml"     "$RTK_CONFIG_DIR/config.toml"
 
 # ── 7. Claude Code ──
-info "7/11 Setting up Claude Code..."
+info "7/10 Setting up Claude Code..."
 bash "$DOTFILES_DIR/scripts/claude.sh"
 
 # ── 8. Codex CLI ──
-info "8/11 Setting up Codex CLI..."
+info "8/10 Setting up Codex CLI..."
 bash "$DOTFILES_DIR/scripts/codex.sh"
+python3 "$DOTFILES_DIR/scripts/t3_security.py"
+if command -v agy >/dev/null 2>&1 || [ -d "$HOME/.gemini/config" ]; then
+  bash "$DOTFILES_DIR/scripts/antigravity.sh"
+fi
 
-# ── 9. Tailscale + Tailscale SSH ──
-info "9/11 Setting up Tailscale (incl. Tailscale SSH)..."
-bash "$DOTFILES_DIR/scripts/tailscale.sh"
-
-# ── 10. orca serve + code-server + caffeinate services ──
-info "10/11 Configuring orca serve + code-server + caffeinate services..."
+# ── 9. code-server + caffeinate services ──
+info "9/10 Configuring code-server + caffeinate services..."
 bash "$DOTFILES_DIR/scripts/services.sh"
 
 # ── 회사용 overlay (옵션, git submodule) ──
 # company/ 는 git submodule로 별도의 사내 git 저장소에 호스팅된다.
 # 새 머신: git clone --recurse-submodules ... 또는 git submodule update --init
-info "11/11 Applying company overlay (if available)..."
+info "10/10 Applying company overlay (if available)..."
 
 if [ "${SKIP_COMPANY_OVERLAY:-false}" = "true" ]; then
   warn "Company overlay explicitly skipped because its submodule was not refreshed safely."
@@ -292,7 +279,7 @@ info "Restart your terminal or run 'source ~/.zshrc'."
 # ── Manual one-time login flows (interactive — surface one entry point) ──
 echo ""
 warn "=== One-time browser sessions ==="
-warn "  dotfiles-auth setup social   # LinkedIn, X/Twitter, Reddit"
+warn "  dotfiles-auth setup social   # X/Twitter, Reddit"
 warn "Sessions remain in each provider's local browser profile; they are not copied into shell variables."
 info "  yt-dlp needs no login; Jina Reader and defuddle need no login by default."
 info ""
@@ -301,7 +288,7 @@ info "  dotfiles-auth status          # no secret values are read or printed"
 info "  dotfiles-auth catalog         # credential owner + route map, no values"
 info "  dotfiles-auth setup all       # OAuth flows + official token pages"
 info "  dotfiles-auth setup personal  # browser OAuth for gh/Codex/Figma/Atlassian"
-info "  dotfiles-auth setup social    # provider-owned LinkedIn/X/Reddit sessions"
+info "  dotfiles-auth setup social    # provider-owned X/Reddit sessions"
 info "  dotfiles-auth set all         # personal + work-read tokens -> Keychain"
 info "  dotfiles-auth register sentry SENTRY_AUTH_TOKEN work-ro  # any CLI/SDK/MCP token"
 info "  dotfiles-auth profile set work-ro  # repository-local routing"

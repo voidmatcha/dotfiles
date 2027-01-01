@@ -25,6 +25,15 @@ TK, VIO, ST = _load("tasks"), _load("vaultio"), _load("store")
 
 
 class TasksTest(unittest.TestCase):
+    def test_existing_page_ahead_of_counter_is_not_reused(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            home, vault = Path(d) / "h", Path(d) / "v"
+            old = vault / "tasks/T-0001-original.md"
+            old.parent.mkdir(parents=True)
+            old.write_text("preserve")
+            self.assertEqual(TK.create(home, vault, "p", title="original"), "T-0002")
+            self.assertEqual(old.read_text(), "preserve")
+
     def test_create_without_bind_is_queued(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             home, vault = Path(d) / "h", Path(d) / "v"

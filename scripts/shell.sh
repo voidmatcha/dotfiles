@@ -19,7 +19,13 @@ else
   if $DRY_RUN; then
     info "[dry-run] Skipping Oh My Zsh install"
   else
-    sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" "" --unattended
+    (
+      installer=$(mktemp)
+      trap 'rm -f "$installer"' EXIT
+      download_verified "https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/632ed7fc4db05c69070e0aae261a16c0401ce89a/tools/install.sh" \
+        e014bc0b327a506de7f9db0d62149b2a41495d8a4630626c026904c2afbd7d6b "$installer" || exit 1
+      sh "$installer" --unattended
+    )
   fi
 fi
 

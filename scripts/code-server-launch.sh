@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-# LaunchAgent has a minimal PATH; restore homebrew + tailscale.
+# LaunchAgent has a minimal PATH; restore Homebrew.
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 
 if ! command -v code-server >/dev/null 2>&1; then
@@ -10,6 +10,4 @@ if ! command -v code-server >/dev/null 2>&1; then
 fi
 
 # code-server reads ~/.config/code-server/config.yaml (bind-addr, auth, password).
-# Default in this repo: 127.0.0.1:8088. For tailnet access, front it with
-# `tailscale serve` (HTTPS via tailnet cert) — never expose 8088 on 0.0.0.0.
 exec code-server

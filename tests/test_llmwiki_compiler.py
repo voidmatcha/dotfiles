@@ -29,7 +29,7 @@ def seed(home: Path, project: str, count: int, prefix: str = "s", when: str | No
     at = when or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     for i in range(count):
         ST.append_json(home / "events.ndjson", {
-            "event_id": f"claude-mem:{project}-{i}", "session_id": f"{prefix}{i}",
+            "event_id": f"fixture:{project}-{i}", "session_id": f"{prefix}{i}",
             "harness": "claude", "project": project, "at": at,
             "request": f"요청 {i}", "investigated": "", "learned": "", "completed": "",
             "next_steps": "다음", "notes": "", "files_read": [], "files_edited": [],
@@ -57,7 +57,7 @@ class CompilerTest(unittest.TestCase):
         """Blocking suppresses a page; it does not erase the record.
 
         The blocklist exists to stop the junk pages that come from
-        claude-mem taking the last component of cwd as the project name.
+        historical imports taking the last component of cwd as the project name.
         But those names held 235 real work sessions - a personal blog,
         purplemux fixes, picking mentor candidates - and none of them
         showed up on any page. Starting a session from a shallow
@@ -182,7 +182,7 @@ class CompilerTest(unittest.TestCase):
             tid = TK.create(home, vault, "proj", title="t")
             for i, harness in enumerate(("claude", "codex")):
                 ST.append_json(home / "events.ndjson", {
-                    "event_id": f"claude-mem:{i}", "session_id": f"s{i}", "harness": harness,
+                    "event_id": f"fixture:{i}", "session_id": f"s{i}", "harness": harness,
                     "project": "proj", "at": f"2026-08-0{i + 1}T00:00:00Z",
                     "request": f"요청{i}", "investigated": "", "learned": "", "completed": "",
                     "next_steps": "다음", "notes": "", "files_read": [], "files_edited": [],
@@ -199,7 +199,7 @@ class CompilerTest(unittest.TestCase):
             home, vault = Path(d) / "h", Path(d) / "v"
             tid = TK.create(home, vault, "proj", title="t")
             ST.append_json(home / "events.ndjson", {
-                "event_id": "claude-mem:1", "session_id": "s1", "harness": "claude",
+                "event_id": "fixture:1", "session_id": "s1", "harness": "claude",
                 "project": "proj", "at": "2026-08-01T00:00:00Z", "request": "고유요청",
                 "investigated": "", "learned": "", "completed": "", "next_steps": "",
                 "notes": "", "files_read": [], "files_edited": [],

@@ -1,60 +1,60 @@
 # Dotfiles agent contract
 
-This is always-loaded guidance shared by Claude and Codex. Keep only durable scope,
-safety, and routing here; open this dotfiles repo's `README.md` for detailed commands.
+Claude and Codex share these rules. See this dotfiles repo's `README.md` for commands.
 
 ## Scope and safety
 
-- Ask only when ambiguity changes the result or the next action is destructive,
-  irreversible, credential-gated, or external-production.
+- Ask only when ambiguity changes the result or the next action is destructive, irreversible, credential-gated, or external-production.
 - Preserve unrelated work; do not clean up outside the request or recommend tools not installed by this setup.
-- Preserve the exact scope of user restrictions when writing project instructions or
-  delegating; never present an agent assumption as a user requirement. A fresh or
-  unbiased run does not authorize disabling tools, verification, or evidence sources,
-  and experimental restrictions do not carry into another task unrequested.
-- Public research uses `agent-reach`. Keep sensitive/internal URLs in
-  identity-specific `agent-browser` profiles, never hosted readers, daily Chrome, or an
-  always-open debug port; use social sites at human pace.
+- Preserve user scope across instructions and delegation. Do not invent constraints, disable evidence sources for a fresh run, or carry experimental restrictions into other tasks.
+- Keep sensitive/internal URLs in identity-specific `agent-browser` profiles, never hosted readers, daily Chrome, or an always-open debug port; use social sites at human pace.
 - Keep <10 enabled MCP servers and <80 active tools per project; disable unused servers per project, not globally.
-- Do not create stray top-level Markdown files; a repo's working docs (plans, notes,
-  handoffs) go to its gist via `project-gist`. Private `*.local.md` overrides
-  require a tracked contract and cannot weaken safety or verification rules.
-- Verify material external facts at the research source; treat subagent output as a draft until its cited evidence is checked.
+- Track backlogs and handoffs locally with `agent-workspace`. Keep working notes outside the checkout. Private `*.local.md` overrides require a tracked contract and cannot weaken safety or verification rules.
+- Verify material external facts at the source.
+- Git commits: Follow repository rules first. Otherwise match the last 5–10 non-merge commits. If no convention is clear, use Conventional Commits with an optional scope.
+- Keep one logical change per commit. Prefer an imperative English subject of 72 characters or fewer. Explain useful decisions or verification gaps. Skip boilerplate, confidence scores and unsolicited AI attribution.
 
 ## Model and effort routing
 
-- Effort changes depth, not scope or authority. A higher setting never permits
-  extra files, actions, or acceptance criteria.
-- Default to medium for normal implementation. Use low for bounded lookup or
-  mechanical work, high for ambiguity, risk, or review, and xhigh only when a
-  long-running complex task cannot be handled reliably at high.
-- Raise model capability only after adequate context and a complete attempt fall short. Heavy modes stay opt-in.
+- Effort changes depth, not scope or authority. Justify extra files, actions or acceptance criteria. Use the configured model and effort. Heavy modes stay opt-in.
+- Handle small tasks directly. In T3 prefer subagents for one-off reviews and bounded parallel work. Prefer a top-level side session for an independently resumable workstream only when the user requests a separate thread. Follow runtime rules for native agents vs. `delegate_task`. Honor explicit provider and model requests. For parallel voidmatcha/dotfiles edits, verify a separate branch and worktree per task (T3 worktree mode, delegated edits with `isolation: "worktree"`). Preserve active sessions. Base independent tasks on origin/main unless directed otherwise. Push only the authorized task branch and merge into main after checks and authorization.
+- Before optional local T3 delegation without a named provider or model, pipe current `orchestrator_capabilities` JSON to `~/.local/bin/agent-workspace route --catalog --reserve antigravity claudeAgent codex`. Omit unavailable or unauthorized drivers. Use the returned `target` once. Prefer Gemini, then Antigravity Claude or GPT/Codex, then standalone Claude or Codex. Add `--budget N` for known percentage-point costs.
+- Use the selected provider once. On null or error skip optional delegation. For explicit T3 targets, pipe current `orchestrator_capabilities` JSON to `agent-workspace target PROVIDER_ID MODEL_ID --options JSON`. On model or option errors, search or refresh once as allowed and revalidate. Never guess IDs or substitute models.
+- Keep implementation and review separate. Give reviewers evidence without prior conclusions. Prefer another available provider for complex reviews. Return fixes to the implementer and stop when evidence repeats.
+- After two failures under one assumption, recheck it. Reproduce recurring failures as tests before adding prompt rules.
+- Assign bounded scopes. Children use the assigned ID, report conflicts and never re-delegate. Never share private material across providers without permission.
+- For project execution requests, use `project-resume` before editing or delegating. The parent must reuse a matching active ID or run `agent-workspace new --project NAME --title TITLE`, then `begin ID` for A/C tasks. Report the ID or registration failure. Skip standalone questions and read-only requests.
+- Reuse matching threads and task IDs. Never duplicate running work. Checkpoint before handoff and pass the ID. For T3 side sessions use `notifyOnCompletion`, share the ID and link once, then relay only blockers, decisions and results. Reconcile linked runs after reset via `project-resume`.
+- The parent verifies child evidence and integrates results. For tracked work, record the verified outcome and remaining steps in the backlog checkpoint before reporting. Skip writes for read-only requests.
+
+## Verification
+
+- Before tracked work, record the original scope and measurable completion criteria with `checkpoint --goal`. Set `--require-review` when independent review is required. Preserve the requested sample, conditions, outputs and checks. Obtain explicit agreement before narrowing scope.
+- Check each criterion against actual artifacts and validation logs. A pilot, a simulation or a written plan only proves that stage. Keep gaps active with `partial` or `blocked`, record what remains and resume the same ID. Reopen premature completions.
+- For A/C tasks use `done --proof PATH` only after full verification and any required review. Compare the evidence with the original request even when the CLI accepts it.
+- For reproducible bugs, check the same behavior before and after the fix.
+- Run affected project checks on the final combined change, starting with the smallest test of the requested behavior. Zero executed cases cannot prove behavior. Report skips, flaky retries and verification gaps.
 
 ## Tool and content routing
 
-- Navigate code with `rg`, direct reads, and (Claude) the native LSP tool; after
-  edits run the project's checks (`pyright`, `tsc --noEmit`, `shellcheck`, Java build).
-- Route public web research through `agent-reach`; it owns source selection and
-  bot-wall escalation. Use `context-check` for session pressure.
-- Reviewing an English-to-Korean translation or Korean rewrite uses `gyojeong` when
-  installed (own repo, not this setup); plain translation needs no skill.
-- Give local-server links (dev server, preview, report) as the tailnet URL (`*.ts.net`), not `localhost`, when Tailscale is up.
+- Sessions on a configured personal Mac share one OTP portal without further approval or new subdomains. Coordinate DNS, Access, Worker, route and storage changes separately.
+- Follow `project-resume` to automatically publish reviewed, non-sensitive personal outputs via `agent-workspace publish` and return the verified link. Keep local-only, work, internal or uncertain material, secrets, logs, transcripts and the dashboard offline.
+
+- Navigate code with `rg`, direct reads and Claude's native LSP where available.
+- Only for UI design, implementation, review or browser tests, use the relevant section of `plugins/local-skills/skills/review-loop/references/ui-review.md` in dotfiles (resolve the repo from the target of `~/.agent/AGENTS.md`). This also applies with design, impeccable and e2e-reviewer. Follow linked checks only for affected behavior.
+- Route public web research through `agent-reach`; it owns source selection and bot-wall escalation. Use `context-check` for session pressure.
+- Reviewing an English-to-Korean translation or Korean rewrite uses `gyojeong` when installed (own repo, not this setup); plain translation needs no skill.
+- For sensitive HTML (including the agent-workspace dashboard), never attach files or share paths, asset links or inline copies. Require verified authenticated access before remote preview, otherwise keep it offline. In T3 use the file viewer for source files and native HTML rendering for standalone reports. Use `local-preview-server` for apps and static builds needing HTTP. In T3 automatically open the verified loopback server with `preview_status` then `preview_open` using an `environment-port` target and the actual port and path. Keep the dev server for HMR. Outside T3 give the local URL.
 
 ## Identity boundaries
 
 - Locate credential ownership with `dotfiles-auth catalog`; never search secret files or print values.
 - Route Figma, Zeplin, and Atlassian by cwd/account; never fall back from missing work credentials to personal ones.
-- Use the matching Atlassian read-only profile unless the user explicitly requests a mutation;
-  keep profiles disabled globally and enable exactly one per project.
-- Resolve the target `cloudId`, Jira project, or Confluence space before writes.
-  On auth failure, fail closed instead of trying another token or identity.
+- Keep Atlassian access read-only unless the user explicitly requests a change. Use only the identity assigned to the project.
+- Resolve the target `cloudId`, Jira project, or Confluence space before writes. On auth failure, fail closed instead of trying another token or identity.
 
 ## llmwiki
 
-- Search the vault first for past decisions and prior work. Curate human-owned
-  sections only through `llmwiki-curate`; never hand-write compiled `projects/`.
-- Put reusable notes in the documented vault areas and lint after writes. Plans,
-  finances, and career material never go into this public dotfiles repository.
-
-Before a non-trivial commit, open the README's commit-message section. Trivial
-typo, dependency-bump, and formatting-only commits do not need its trailers.
+- Search the vault first for past decisions and prior work. Curate human-owned sections only through `llmwiki-curate`; never hand-write compiled `projects/`.
+- Put reusable notes in the documented vault areas and lint after writes. Plans, finances, and career material never go into this public dotfiles repository.
+- The vault is a local-only git repo with no remote. Commit before and after bulk writes (job or CFP refresh), never add a remote or push without asking, and read the vault's own `AGENTS.md` before writing.

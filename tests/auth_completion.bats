@@ -17,7 +17,7 @@ fi
 printf 'name\tkind\troute\tbinding\tstore\n'
 printf 'exa\tenv-token\tpersonal-ro\tEXA_API_KEY\tkeychain:exa\n'
 printf 'linear\tenv-token\twork-ro\tLINEAR_API_KEY\tkeychain:linear\n'
-printf 'linkedin-session\tbrowser-session\tunscoped\t-\tbrowser\n'
+printf 'twitter-session\tbrowser-session\tunscoped\t-\tbrowser\n'
 SH
   chmod +x "$TEST_BIN/dotfiles-auth"
 }
@@ -35,7 +35,7 @@ teardown() {
   [ "$status" -eq 0 ]
   [ "$output" = $'exa\nlinear' ]
   [ "$(cat "$COMPLETION_LOG")" = "catalog" ]
-  [[ "$output" != *"linkedin-session"* ]]
+  [[ "$output" != *"twitter-session"* ]]
 }
 
 @test "dotfiles-auth completion fails quiet when catalog is unavailable" {

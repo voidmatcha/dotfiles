@@ -6,30 +6,15 @@ source "$(cd "$(dirname "$0")" && pwd)/lib/common.sh"
 
 # ── nvm + Node.js ──
 info "Installing nvm..."
-install_nvm_latest() {
-  local allow_fallback="$1"
-  local nvm_version installer
-
+install_pinned_nvm() {
+  local nvm_version=v0.42.0 installer
   if $DRY_RUN; then
-    info "[dry-run] install/update nvm from its latest GitHub release"
+    info "[dry-run] install/update nvm $nvm_version"
     return 0
   fi
-
-  nvm_version="$(curl -fsSL https://api.github.com/repos/nvm-sh/nvm/releases/latest 2>/dev/null \
-    | grep '"tag_name"' | cut -d'"' -f4 || true)"
-  if [ -z "$nvm_version" ]; then
-    if $allow_fallback; then
-      nvm_version="v0.40.5"
-      warn "nvm latest release lookup failed — using bootstrap fallback $nvm_version"
-    else
-      warn "nvm latest release lookup failed — keeping the installed version"
-      return 1
-    fi
-  fi
-
-  installer="$(mktemp)"
-  if curl -fsSL "https://raw.githubusercontent.com/nvm-sh/nvm/${nvm_version}/install.sh" -o "$installer" \
-      && NVM_VERSION="$nvm_version" bash "$installer"; then
+  installer="$(mktemp)" || return 1
+  if download_verified "https://raw.githubusercontent.com/nvm-sh/nvm/2c3c81460220c3164d991cfcd68f130dc85e25e2/install.sh" \
+      0c41bdc6d7fb9aa87d07a6e2dbac8584bc0ef76d59a2bfab625a83fe36917b80 "$installer" && NVM_INSTALL_VERSION="$nvm_version" bash "$installer"; then
     info "nvm converged to $nvm_version"
   else
     rm -f "$installer"
@@ -42,10 +27,10 @@ install_nvm_latest() {
 if [ -d "$HOME/.nvm" ]; then
   info "nvm already installed"
   if $UPGRADE; then
-    install_nvm_latest false || true
+    install_pinned_nvm || true
   fi
 else
-  install_nvm_latest true || true
+  install_pinned_nvm
 fi
 
 if ! $DRY_RUN; then
@@ -80,7 +65,8 @@ else
     # Download-then-run, never curl-pipe-bash (pretool-guard denies it, and a
     # truncated download must not execute half a script).
     sdkman_installer="$(mktemp)"
-    if curl -fsSL "https://get.sdkman.io" -o "$sdkman_installer" && bash "$sdkman_installer"; then
+    if download_verified "https://get.sdkman.io" \
+      173d7cba7097304b953ef5156625707c76f748ccdc2dfcaf65edadfd6c04aa4a "$sdkman_installer" && bash "$sdkman_installer"; then
       info "Installed SDKMAN"
     else
       warn "SDKMAN install failed — install manually: https://sdkman.io/install"
@@ -117,7 +103,8 @@ else
     info "[dry-run] Skipping pyenv install"
   else
     pyenv_installer="$(mktemp)"
-    if curl -fsSL https://pyenv.run -o "$pyenv_installer" && bash "$pyenv_installer"; then
+    if download_verified "https://raw.githubusercontent.com/pyenv/pyenv-installer/bdd89156f0e591558ca901c5984387dd993157f9/bin/pyenv-installer" \
+      2bf587665219d2ed3e262fc2c3d9e6843b48f64435bc489d936f03e68b5f610d "$pyenv_installer" && bash "$pyenv_installer"; then
       info "Installed pyenv"
     else
       warn "pyenv install failed — install manually: https://github.com/pyenv/pyenv-installer"
@@ -159,8 +146,13 @@ else
   mkdir -p "$WHISPER_MODELS_DIR"
   if [ ! -f "$WHISPER_MODELS_DIR/ggml-large-v3-turbo.bin" ]; then
     info "Downloading whisper-cpp large-v3-turbo model (~1.5GB)..."
-    curl -L -o "$WHISPER_MODELS_DIR/ggml-large-v3-turbo.bin" \
-      "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin"
+    (
+      candidate=$(mktemp "$WHISPER_MODELS_DIR/.whisper.XXXXXX")
+      trap 'rm -f "$candidate"' EXIT
+      download_verified "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo.bin" \
+        1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69 "$candidate" || exit 1
+      mv "$candidate" "$WHISPER_MODELS_DIR/ggml-large-v3-turbo.bin"
+    )
   else
     info "whisper-cpp model already exists"
   fi
@@ -277,8 +269,7 @@ done
 # Keep the reminder behind the unified auth entry point rather than teaching
 # each provider's storage details here.
 if ! $DRY_RUN; then
-  if { command -v uvx &>/dev/null && [ ! -d "$HOME/.linkedin-mcp/profile" ]; } || \
-     { command -v rdt &>/dev/null && [ ! -f "$HOME/.config/rdt-cli/credential.json" ]; }; then
+  if command -v rdt &>/dev/null && [ ! -f "$HOME/.config/rdt-cli/credential.json" ]; then
     warn "Social browser login is incomplete — run: dotfiles-auth setup social"
   fi
 fi

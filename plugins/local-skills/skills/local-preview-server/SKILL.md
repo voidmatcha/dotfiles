@@ -1,75 +1,41 @@
 ---
 name: local-preview-server
-description: "Serve local files, HTML reports, static directories, dashboards, or build artifacts through verified private/tailnet browser URLs. Use when asked to serve, preview, expose, share, or make generated local web output accessible, including 서버 켜줘, 접속 가능하게 해줘, 웹에서 볼 수 있게 해줘, or HTML 보여줘. Do not use to browse source code or open an existing git worktree in code-server."
+description: "Preview running web apps, React/Vite dev servers, and static sites needing HTTP in T3 Browser or on loopback. Use for requests such as 서버 켜줘, 미리보기 열어줘, 원격에서 화면 보여줘, or 빌드 결과 띄워줘. Use native rendering for standalone reports and inline HTML. Skip source viewing and browser VS Code."
 ---
 
-# Local / Tailnet Preview Server
+# Local preview server
 
-Use this skill to serve a local file, HTML page, generated report, dashboard,
-static directory, build output, or lightweight web artifact through a verified
-private URL.
+## Choose the server
 
-## Security posture
+For a standalone HTML report or inline visual in T3, use the host’s native HTML preview and render tools. Do not start a server for that request.
 
-- The server always binds **localhost** (`127.0.0.1`).
-- Default is **tailnet-first**: when Tailscale is connected the helper also
-  runs **Tailscale Serve** and `PREFERRED_URL` is the tailnet URL; if Tailscale
-  is missing or disconnected it stays localhost-only. Tailscale enforces
-  tailnet identity/ACLs. `--tailscale-serve` makes tailnet mandatory,
-  `--no-tailscale-serve` (or `LOCAL_PREVIEW_TAILSCALE_SERVE=0`) forces
-  localhost-only.
-- When you give the user a link, use `PREFERRED_URL` (the tailnet URL), not
-  `LOCAL_URL`, unless the helper reports no tailnet URL.
-- Do **not** bind to `0.0.0.0` by default. Use `--lan` or `--bind 0.0.0.0`
-  only when LAN exposure is explicitly intended and the host firewall/trust
-  boundary is understood.
-- Do **not** create public internet exposure by default. Only use ngrok,
-  Cloudflare Tunnel, Tailscale Funnel, Vercel/Netlify, or other public
-  publishing when the user explicitly requests public exposure.
+- For an app such as React/Vite, reuse the project's dev server or start it with the project's documented command on `127.0.0.1` in the T3 environment that holds the checkout. Verify the actual port and requested path with a local HTTP request. Keep the dev server and its HMR connection running while the user works. Serving a static copy would lose live updates.
+- For a static site or file that needs a server, use the helper below. For an inline artifact, follow the host's native HTML rendering rules when available.
+- Use loopback by default, including for remote T3 clients. Only use `--lan` or a non-loopback `--bind` when the user explicitly wants LAN access. Never publish, open a firewall port, or relax host checks to make a preview work.
 
-## Commands
+## Open a requested T3 preview
 
-Resolve the helper relative to this `SKILL.md`; for installed copies,
-`scripts/local-preview-server.sh` is next to the skill.
+1. Call `preview_status` first. Use the helper's `T3_TARGET` JSON or construct it from the verified dev server port and path. Keep the URL-encoded path, query and fragment. For an HTTPS backend include `"protocol":"https"`.
+2. When the user asks to see the running app, automatically call `preview_open` with the target, or `preview_navigate` for an existing matching tab. Preserve unrelated tabs. Example arguments for a new preview:
+
+   ```json
+   {"target":{"kind":"environment-port","port":5173,"path":"/"},"reuseExistingTab":false}
+   ```
+
+3. Confirm the intended page loaded in T3 Browser. If live updates are requested, verify an intended edit appears without a manual reload before claiming HMR works. A local HTTP check alone cannot confirm remote access. If T3 preview is unavailable, explain the limitation and identify the local URL as machine-local. Outside T3, use `PREFERRED_URL`.
+4. Keep the requested preview available. Do not open a browser for server-only or unrelated code changes.
+
+## Static helper
+
+Resolve `scripts/local-preview-server.sh` relative to this skill.
 
 ```bash
-scripts/local-preview-server.sh start --path ./report.html --port 8377
-scripts/local-preview-server.sh start --path ./dist --tailscale-serve
-scripts/local-preview-server.sh start --path ./dist --lan   # explicit LAN bind
+scripts/local-preview-server.sh start --path ./dist --port 8377
 scripts/local-preview-server.sh status --port 8377
 scripts/local-preview-server.sh stop --port 8377
 ```
 
-## Workflow
-
-1. Resolve the target path.
-   - File target: copy only the requested file into a private per-port serving root, then report its encoded URL; sibling files are never exposed.
-   - Directory target: report `/` and rely on `index.html` if present.
-2. Start or restart a durable server.
-   - The server runs detached in its own session (`setsid`), so it outlives the
-     agent shell that started it; no tmux is required.
-   - Ownership is tracked by PID plus a recorded process identity in private state files.
-   - Logs and private JSON state go to `${XDG_STATE_HOME:-$HOME/.local/state}/local-preview-server/` by default.
-3. Verify before reporting success.
-   - Confirm the known PID exists.
-   - Confirm the port accepts local connections.
-   - Curl the exact localhost URL.
-   - When a tailnet URL is reported, curl it and report failure rather than
-     claiming it works.
-4. Report the parseable key/value output from the helper:
-   - `STATUS`, `PREFERRED_URL`, `LOCAL_URL`, optional `LAN_URL`/`TAILNET_URL`
-   - `ROOT`, `TARGET`, `PORT`, `BIND_ADDR`, `SESSION`, `PROCESS_MODE`, `LOG`
-   - `STOP_COMMAND`
-
-## Operational notes
-
-- Restarting a port stops only the process whose PID and identity match the
-  recorded state; it never broadly kills listeners. Old tmux-mode state is
-  cleaned only when its port is closed; a live listener is refused.
-- If the requested port is occupied by an unrelated process, the helper chooses
-  the next free port and reports `REQUESTED_PORT` plus the actual `PORT`.
-- `stop --port PORT` clears only the known helper state/PID for that
-  port. If the preview created a Tailscale Serve rule, stop also removes that
-  helper-owned rule.
-- Use `--clear-tailscale-serve-conflict` only when a stale Tailscale Serve rule
-  for that preview port is known to conflict.
+- A file preview copies only the requested file to a private root. Restart to refresh the copy. Directory previews serve that directory at `/`.
+- The detached server records PID and process identity under `${XDG_STATE_HOME:-$HOME/.local/state}/local-preview-server/`. Restart and stop affect only a verified helper process. A live legacy tmux listener requires manual cleanup.
+- Check `STATUS=ok`, `LISTENER_VERIFY=ok` and `LOCAL_VERIFY=ok`. Use the actual `PORT` in `T3_TARGET` and `STOP_COMMAND`. A busy `REQUESTED_PORT` can cause a fallback to a different port.
+- The helper reports `LOCAL_URL`, `PREFERRED_URL`, optional `LAN_URL`, `ROOT`, `TARGET`, `BIND_ADDR`, `SESSION`, `PROCESS_MODE` and `LOG`. Keep private diagnostics local.

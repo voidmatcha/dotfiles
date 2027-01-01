@@ -30,6 +30,7 @@ def _load(name: str):
 
 store = _load("store")
 config = _load("config")
+digest = _load("digest")
 
 CLAUDE_SOURCE = "claude-native"
 CODEX_SOURCE = "codex-native"
@@ -112,13 +113,13 @@ def _codex_session_files(root: Path) -> list[Path]:
     return sorted(root.rglob("*.jsonl"))
 
 
-def claude_event(path: Path, host: str) -> dict | None:
+def claude_event(path: Path, host: str, cfg=None) -> dict | None:
     """Deterministic per-session summary from a Claude Code transcript.
 
-    No LLM re-summarization: only structurally-derivable facts. learned/
-    investigated/completed/next_steps stay empty by design (dotfiles project
-    page decision log, 2026-09-11) -- this can grow an async LLM pass later as
-    a separate, explicitly-scoped project.
+    This is the index row: who, when, where and the opening request. learned/
+    investigated/completed/next_steps stay empty by design, because a filled
+    next_steps queues the session as unclassified work. Requests, decisions,
+    failures, commits and checks are kept in full by retention.build.
     """
     rows = _read_jsonl(path)
     if not rows:
@@ -143,9 +144,8 @@ def claude_event(path: Path, host: str) -> dict | None:
 
         if row.get("type") == "user" and not request:
             msg = row.get("message") or {}
-            content = msg.get("content")
-            if isinstance(content, str) and content.strip():
-                request = content.strip()[:REQUEST_TRUNCATE]
+            if not row.get("isMeta"):
+                request = digest.human_text(digest.text_of(msg.get("content")))[:REQUEST_TRUNCATE]
 
         if row.get("type") == "assistant":
             msg = row.get("message") or {}
@@ -168,7 +168,7 @@ def claude_event(path: Path, host: str) -> dict | None:
     if not at:
         return None
 
-    project = Path(cwd).name if cwd else config.UNFILED
+    project = config.project_from_cwd(cwd, cfg) if cwd else config.UNFILED
 
     return {
         "event_id": f"{CLAUDE_SOURCE}:{host}:{session_id}",
@@ -188,7 +188,7 @@ def claude_event(path: Path, host: str) -> dict | None:
     }
 
 
-def codex_event(path: Path, host: str) -> dict | None:
+def codex_event(path: Path, host: str, cfg=None) -> dict | None:
     """Deterministic per-session summary from a Codex rollout transcript.
 
     File-level read/edit tracking is not attempted for Codex: tool calls are
@@ -216,13 +216,13 @@ def codex_event(path: Path, host: str) -> dict | None:
             payload = row.get("payload") or {}
             if payload.get("type") == "user_message":
                 msg = payload.get("message")
-                if isinstance(msg, str) and msg.strip():
-                    request = msg.strip()[:REQUEST_TRUNCATE]
+                if isinstance(msg, str):
+                    request = digest.human_text(msg)[:REQUEST_TRUNCATE]
 
     if not session_id or not at:
         return None
 
-    project = Path(cwd).name if cwd else config.UNFILED
+    project = config.project_from_cwd(cwd, cfg) if cwd else config.UNFILED
 
     return {
         "event_id": f"{CODEX_SOURCE}:{host}:{session_id}",
@@ -254,8 +254,7 @@ def _scan_source(
     """One pass over a source's session files.
 
     Each file's event is written (if new) before its mtime is recorded in
-    `processed`, mirroring ingest.py's "write events first, raise the
-    watermark after" ordering -- a crash mid-loop leaves at most one file
+    `processed`. A crash mid-loop leaves at most one file
     unmarked, and event_id dedup absorbs the rerun rather than losing or
     duplicating anything.
     """
@@ -335,6 +334,9 @@ def run(
     codex_root: Path = CODEX_ROOT,
 ) -> dict:
     home.mkdir(parents=True, exist_ok=True)
+    # A managed projection has one external writer, including during outages.
+    if (home / "workspace-owner").is_file():
+        return {"managed_by": "agent-workspace", "imported": 0, "skipped": 0}
     host = host or config.host()
     events_path, state_path = home / "events.ndjson", home / "state.json"
 
@@ -352,10 +354,11 @@ def run(
         claude_processed: dict[str, float] = dict(state.get(claude_key, {}))
         codex_processed: dict[str, float] = dict(state.get(codex_key, {}))
 
+        cfg = config.load(home)
         claude_imported, claude_skipped = _scan_source(
             host=host,
             files=_claude_session_files(claude_root),
-            to_event=claude_event,
+            to_event=lambda path, host: claude_event(path, host, cfg),
             processed=claude_processed,
             seen=seen,
             events_path=events_path,
@@ -363,7 +366,7 @@ def run(
         codex_imported, codex_skipped = _scan_source(
             host=host,
             files=_codex_session_files(codex_root),
-            to_event=codex_event,
+            to_event=lambda path, host: codex_event(path, host, cfg),
             processed=codex_processed,
             seen=seen,
             events_path=events_path,

@@ -1,11 +1,6 @@
 #!/bin/bash
 # Decide which changes require a restart.
 #
-# This is the quietest failure point in the repo. claude-mem sitting two months
-# behind also came down to "it updated but never took effect". Install success
-# and the change taking effect are different things, and no script knew the
-# difference.
-#
 # Nothing is killed automatically. An agent session cut off mid-work cannot be
 # recovered. This only reports; the human decides.
 

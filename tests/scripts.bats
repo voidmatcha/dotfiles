@@ -5,6 +5,7 @@ setup() {
   REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
   TMPDIR_TEST="$(mktemp -d)"
 
+  unset CODEX_HOME CLAUDE_CONFIG_DIR
   # Keep local shell/git settings from leaking into hermetic smoke tests.
   # macOS does not ship C.UTF-8, so inherited LC_ALL=C.UTF-8 makes quiet
   # hook assertions fail with bash locale warnings. Some developer machines
@@ -88,14 +89,14 @@ run_from_dir() {
   grep -q 'Codex CLI setup (codex.sh)' "$REPO_ROOT/install.sh"
 }
 
-@test "install progress labels match twelve setup steps" {
+@test "install progress labels match ten setup steps" {
   run grep -E '[0-9]+/13' "$REPO_ROOT/install.sh"
   [ "$status" -eq 1 ]
 
-  grep -q '1/11 Installing Homebrew' "$REPO_ROOT/install.sh"
-  grep -q '8/11 Setting up Codex CLI' "$REPO_ROOT/install.sh"
-  grep -q '10/11 Configuring orca serve' "$REPO_ROOT/install.sh"
-  grep -q '11/11 Applying company overlay' "$REPO_ROOT/install.sh"
+  grep -q '1/10 Installing Homebrew' "$REPO_ROOT/install.sh"
+  grep -q '8/10 Setting up Codex CLI' "$REPO_ROOT/install.sh"
+  grep -q '9/10 Configuring code-server' "$REPO_ROOT/install.sh"
+  grep -q '10/10 Applying company overlay' "$REPO_ROOT/install.sh"
 }
 
 @test "codex dry-run does not require codex or create config dir" {
@@ -107,7 +108,7 @@ run_from_dir() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"[dry-run]"* ]]
   [[ "$output" != *"cmux"* ]]
-  [[ "$output" == *"install local Codex skill dotfiles-verify"* ]]
+  [[ "$output" == *"install local Codex skill dotfiles-sync"* ]]
   run grep -q 'ensure_context_check_codex_hooks' "$REPO_ROOT/scripts/codex.sh"
   [ "$status" -ne 0 ]
   run grep -q 'register context-check hooks' "$REPO_ROOT/scripts/codex.sh"
@@ -133,10 +134,41 @@ SH
   [ "$status" -eq 0 ]
   [[ "$output" == *"codex --version"* ]]
   [[ "$output" != *"cmux"* ]]
-  [[ "$output" == *"install local Codex skill dotfiles-verify"* ]]
+  [[ "$output" == *"install local Codex skill dotfiles-sync"* ]]
   [[ "$output" == *"codex login status"* ]]
   [[ "$output" != *"codex probe should not run"* ]]
   [ ! -e "$home/.codex" ]
+}
+
+@test "standalone Codex upgrade retains its installation root" {
+  local home="$BATS_TEST_TMPDIR/standalone-home"
+  local bin="$home/.local/bin"
+  local binary="$home/.codex/packages/standalone/current/bin/codex"
+  local runner="$BATS_TEST_TMPDIR/standalone-upgrade.sh"
+  local log="$BATS_TEST_TMPDIR/standalone-upgrade.log"
+  mkdir -p "$bin" "$(dirname "$binary")"
+  printf '#!/bin/sh\nexit 0\n' > "$binary"
+  chmod +x "$binary"
+  ln -s "$binary" "$bin/codex"
+  cat > "$bin/curl" <<'SH'
+#!/bin/sh
+for arg; do output="$arg"; done
+cat > "$output" <<'INSTALLER'
+#!/bin/sh
+printf '%s|%s|%s\n' "$CODEX_HOME" "$CODEX_INSTALL_DIR" "$CODEX_NON_INTERACTIVE" > "$CALL_LOG"
+INSTALLER
+SH
+  chmod +x "$bin/curl"
+  {
+    sed -n '/^codex_standalone_home() {/,/^}/p' "$REPO_ROOT/scripts/codex.sh"
+    printf '%s\n' 'download_verified() { curl "$1" -o "$3"; }'
+    sed -n '/^upgrade_codex_standalone() {/,/^}/p' "$REPO_ROOT/scripts/codex.sh"
+    printf '%s\n' 'upgrade_codex_standalone "$(codex_standalone_home)"'
+  } > "$runner"
+
+  run env HOME="$home" PATH="$bin:/usr/bin:/bin" CALL_LOG="$log" bash "$runner"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$log")" = "$home/.codex|$bin|1" ]
 }
 
 @test "claude dry-run tolerates empty SKILL_URLS under bash nounset" {
@@ -458,7 +490,7 @@ SH
   grep -q '_collect_ccusage_signal' "$script"
   ! grep -qi 'owl' "$script"
   ! grep -qi 'owl' "$skill"
-  ! grep -rinw 'owl' "$REPO_ROOT/README.md"
+  ! grep -rinw 'owl' "$REPO_ROOT/REFERENCE.md"
 }
 
 @test "context-check does not compact fresh diagnoses from stale same-cwd sessions" {
@@ -622,7 +654,7 @@ SH
 #!/bin/bash
 printf '%s\n' "$*" >> "$CALL_LOG"
 if [[ "$*" == *'/releases/latest'* ]]; then
-  printf '%s\n' '{"tag_name":"v0.36.0","assets":[{"name":"agent-browser-darwin-arm64","browser_download_url":"https://example.test/agent-browser-darwin-arm64"}]}'
+  printf '%s\n' '{"tag_name":"v0.36.0","assets":[{"name":"agent-browser-darwin-arm64","digest":"sha256:47a38995eab9f5580b5cf1322755fbb9556177445266161baf6229728652eb68","browser_download_url":"https://example.test/agent-browser-darwin-arm64"}]}'
   exit 0
 fi
 while [ "$#" -gt 0 ]; do
@@ -663,7 +695,7 @@ SH
   cat > "$bin/curl" <<'SH'
 #!/bin/sh
 printf '%s\n' "$*" >> "$CALL_LOG"
-printf '%s\n' '{"tag_name":"v0.36.0","assets":[{"name":"agent-browser-darwin-arm64","browser_download_url":"https://example.test/agent-browser-darwin-arm64"}]}'
+printf '%s\n' '{"tag_name":"v0.36.0","assets":[{"name":"agent-browser-darwin-arm64","digest":"sha256:47a38995eab9f5580b5cf1322755fbb9556177445266161baf6229728652eb68","browser_download_url":"https://example.test/agent-browser-darwin-arm64"}]}'
 SH
   chmod +x "$dest" "$bin/curl"
 
@@ -688,8 +720,8 @@ printf '%s\n' 'agent-browser 0.35.0'
 SH
   cat > "$bin/curl" <<'SH'
 #!/bin/sh
-if [ "$1" = "-fsSL" ] && printf '%s' "$2" | grep -q '/releases/latest$'; then
-  printf '%s\n' '{"tag_name":"v0.36.0","assets":[{"name":"agent-browser-darwin-arm64","browser_download_url":"https://example.test/agent-browser-darwin-arm64"}]}'
+if printf '%s' "$*" | grep -q '/releases/latest$'; then
+  printf '%s\n' '{"tag_name":"v0.36.0","assets":[{"name":"agent-browser-darwin-arm64","digest":"sha256:47a38995eab9f5580b5cf1322755fbb9556177445266161baf6229728652eb68","browser_download_url":"https://example.test/agent-browser-darwin-arm64"}]}'
   exit 0
 fi
 exit 22
@@ -708,11 +740,11 @@ SH
 }
 
 
-@test "services dry-run does not execute npm or tailscale probes" {
+@test "services dry-run does not execute npm or network probes" {
   home="$TMPDIR_TEST/services-home"
   bin="$TMPDIR_TEST/bin"
   mkdir -p "$home" "$bin"
-  for cmd in npm tailscale; do
+  for cmd in npm curl; do
     cat > "$bin/$cmd" <<'SH'
 #!/bin/sh
 printf 'service probe should not run in dry-run\n' >&2
@@ -724,7 +756,7 @@ SH
   run env HOME="$home" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=true PATH="$bin:/usr/bin:/bin" bash "$REPO_ROOT/scripts/services.sh"
 
   [ "$status" -eq 0 ]
-  [[ "$output" == *"tailscale serve --bg --https=1533"* ]]
+  [[ "$output" == *"services setup done"* ]]
   [[ "$output" != *"service probe should not run"* ]]
 }
 
@@ -732,10 +764,6 @@ SH
   home="$TMPDIR_TEST/services-home"
   bin="$TMPDIR_TEST/bin"
   mkdir -p "$home" "$bin"
-  cat > "$bin/orca" <<'SH'
-#!/bin/sh
-exit 0
-SH
   cat > "$bin/launchctl" <<'SH'
 #!/bin/sh
 if [ "$1" = "bootstrap" ]; then
@@ -744,44 +772,14 @@ if [ "$1" = "bootstrap" ]; then
 fi
 exit 0
 SH
-  chmod +x "$bin/orca" "$bin/launchctl"
+  chmod +x "$bin/launchctl"
 
-  run env HOME="$home" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=false ORCA_BIN="$bin/orca" PATH="$bin:/usr/bin:/bin" bash "$REPO_ROOT/scripts/services.sh"
+  run env HOME="$home" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=false PATH="$bin:/usr/bin:/bin" bash "$REPO_ROOT/scripts/services.sh"
 
   [ "$status" -eq 0 ]
-  [[ "$output" == *"LaunchAgent bootstrap failed for com.user.orca-serve"* ]]
+  [[ "$output" == *"LaunchAgent bootstrap failed for com.user.caffeinate"* ]]
   [[ "$output" == *"Bootstrap failed: 5: Input/output error"* ]]
-  [ -f "$home/Library/LaunchAgents/com.user.orca-serve.plist" ]
-}
-
-@test "services links ~/.local/bin/orca only when the path is free or already an Orca.app link" {
-  bin="$TMPDIR_TEST/orca-link-bin"
-  mkdir -p "$bin"
-  printf '#!/bin/sh\nexit 0\n' > "$bin/orca"
-  printf '#!/bin/sh\nexit 0\n' > "$bin/launchctl"
-  chmod +x "$bin/orca" "$bin/launchctl"
-  run_services() {
-    env HOME="$1" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=false ORCA_BIN="$bin/orca" \
-      ENABLE_TAILSCALE_SERVE=0 PATH="$bin:/usr/bin:/bin" bash "$REPO_ROOT/scripts/services.sh"
-  }
-
-  free="$TMPDIR_TEST/orca-link-free"; mkdir -p "$free"
-  run run_services "$free"
-  [ "$status" -eq 0 ]
-  [ "$(readlink "$free/.local/bin/orca")" = "$bin/orca" ]
-
-  foreign="$TMPDIR_TEST/orca-link-foreign"; mkdir -p "$foreign/.local/bin"
-  ln -s /opt/custom/orca "$foreign/.local/bin/orca"
-  run run_services "$foreign"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"Keeping existing $foreign/.local/bin/orca"* ]]
-  [ "$(readlink "$foreign/.local/bin/orca")" = "/opt/custom/orca" ]
-
-  stale="$TMPDIR_TEST/orca-link-stale"; mkdir -p "$stale/.local/bin"
-  ln -s /Applications/Old/Orca.app/Contents/Resources/bin/orca "$stale/.local/bin/orca"
-  run run_services "$stale"
-  [ "$status" -eq 0 ]
-  [ "$(readlink "$stale/.local/bin/orca")" = "$bin/orca" ]
+  [ -f "$home/Library/LaunchAgents/com.user.caffeinate.plist" ]
 }
 
 @test "pretool-guard denies a Codex-shaped PreToolUse payload" {
@@ -798,11 +796,6 @@ hook = json.load(open(sys.argv[1]))["hookSpecificOutput"]
 assert hook == {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                 "permissionDecisionReason": "Blocked risky Bash command: force push"}, hook
 PY
-}
-
-@test "tailscale dry-run does not exit before missing-app handling" {
-  run bash -c "awk 'NR>=8 && NR<=14 { print }' '$REPO_ROOT/scripts/tailscale.sh' | grep -q '\$DRY_RUN'"
-  [ "$status" -eq 0 ]
 }
 
 @test "bootstrap ssh probe is isolated from set -e" {
@@ -906,23 +899,17 @@ SH
   fi
 }
 
-@test "retire disables Touch ID sudo first, removing only the dotfiles line with a backup" {
-  script="$REPO_ROOT/scripts/retire.sh"
-  ! grep -q 'pam_tid' "$REPO_ROOT/scripts/macos.sh"
-  ! grep -q 'sudo tee' "$script"
-  grep -qF "grep -vxF \"\$TOUCHID_LINE\"" "$script"
-  grep -q 'next_backup_path "$TOUCHID_CONF"' "$script"
-  grep -q 'sudo_ok "disable Touch ID for sudo"' "$script"
-  # Before any other sudo use (the Homebrew retirements).
-  touchid_line="$(grep -n 'TOUCHID_CONF="/etc/pam.d/sudo_local"' "$script" | cut -d: -f1)"
-  brew_line="$(grep -n 'retire_brew_cask "\$item"' "$script" | cut -d: -f1)"
-  [ "$touchid_line" -lt "$brew_line" ]
+@test "Homebrew setup includes Antigravity and leaves unrelated installs alone in dry-run" {
+  run env DRY_RUN=true bash "$REPO_ROOT/scripts/brew.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'cask "antigravity"'* ]]
+  [[ "$output" != *'cask "gemini"'* ]]
+  [[ "$output" != *'brew uninstall'* ]]
+  [[ "$output" != *'sudo_local'* ]]
 }
 
 @test "services gate LaunchAgents on runtime dependencies" {
-  grep -q 'com.user.orca-serve' "$REPO_ROOT/scripts/services.sh"
   grep -q 'code_server_ready' "$REPO_ROOT/scripts/services.sh"
-  grep -q 'Skipping orca-serve LaunchAgent' "$REPO_ROOT/scripts/services.sh"
   grep -q 'Skipping code-server LaunchAgent' "$REPO_ROOT/scripts/services.sh"
 }
 
@@ -1025,7 +1012,7 @@ exit 0
 SH
   chmod +x "$bin/codex"
 
-  run bash -c "env HOME='$home' DOTFILES_DIR='$REPO_ROOT' DRY_RUN=false NON_INTERACTIVE=true PATH='$bin:/usr/bin:/bin' bash '$REPO_ROOT/scripts/codex.sh' < /dev/null"
+  run bash -c "env HOME='$home' CODEX_HOME='$home/.codex' DOTFILES_DIR='$REPO_ROOT' DRY_RUN=false NON_INTERACTIVE=true PATH='$bin:/usr/bin:/bin' bash '$REPO_ROOT/scripts/codex.sh' < /dev/null"
 
   [ "$status" -eq 0 ]
   [[ "$output" == *"Non-interactive mode"* ]]
@@ -1097,15 +1084,10 @@ TOML
   [ "$status" -eq 1 ]
 }
 
-@test "tailscale non-interactive does not prompt before status check" {
-  run bash -c "awk 'NR>=45 && NR<=55 { print }' '$REPO_ROOT/scripts/tailscale.sh' | grep -q 'NON_INTERACTIVE'"
-  [ "$status" -eq 0 ]
-}
-
 @test "docs mention LaunchAgent dependency gating" {
-  grep -q 'skips loading LaunchAgents when dependencies are missing' "$REPO_ROOT/README.md"
+  grep -q 'skips loading LaunchAgents when dependencies are missing' "$REPO_ROOT/REFERENCE.md"
   grep -q 'skips loading LaunchAgents when dependencies are missing' "$REPO_ROOT/scripts/services.sh"
-  grep -q 'Configuring orca serve + code-server + caffeinate services' "$REPO_ROOT/install.sh"
+  grep -q 'Configuring code-server + caffeinate services' "$REPO_ROOT/install.sh"
 }
 
 @test "CI validates JSON config files" {
@@ -1138,7 +1120,7 @@ except ModuleNotFoundError:
 from pathlib import Path
 
 cfg = tomllib.loads((Path('$REPO_ROOT') / 'configs/codex/config.toml').read_text())
-assert cfg['model'] == 'gpt-5.6-sol'
+assert 'model' not in cfg
 assert cfg['model_reasoning_effort'] == 'medium'
 assert 'model_provider' not in cfg
 assert cfg['approval_policy'] == 'on-request'
@@ -1147,7 +1129,7 @@ assert cfg['features']['multi_agent_v2'] == {
     'enabled': True,
     'max_concurrent_threads_per_session': 6,
 }
-assert cfg['agents']['default_subagent_model'] == 'gpt-5.6-sol'
+assert 'default_subagent_model' not in cfg['agents']
 assert cfg['agents']['default_subagent_reasoning_effort'] == 'medium'
 assert 'max_depth' not in cfg['agents']
 assert 'max_threads' not in cfg['agents']
@@ -1156,12 +1138,11 @@ assert cfg['suppress_unstable_features_warning'] is True
 assert 'notify' not in cfg
 assert 'shell_environment_policy' not in cfg
 assert cfg['features']['goals'] is True
-assert cfg['features']['memories'] is True
-assert cfg['memories']['generate_memories'] is True
-assert cfg['memories']['use_memories'] is True
+assert cfg['features']['memories'] is False
+assert cfg['memories']['generate_memories'] is False
+assert cfg['memories']['use_memories'] is False
 assert cfg['memories']['disable_on_external_context'] is True
 assert cfg['memories']['min_rate_limit_remaining_percent'] == 20
-assert cfg['features']['child_agents_md'] is True
 assert cfg['features']['multi_agent'] is True
 assert cfg['tui']['status_line'][0] == 'model-with-reasoning'
 assert 'thread-title' not in cfg['tui']['status_line']
@@ -1219,25 +1200,24 @@ for manifest in (claude, codex):
     assert 'code-server' in manifest['description']
     assert 'worktree' in manifest['keywords']
 assert codex['interface']['shortDescription'].startswith('Local dotfiles verification, worktree links')
-assert any('Tailscale code-server link' in prompt for prompt in codex['interface']['defaultPrompt'])
+assert any('local code-server link' in prompt for prompt in codex['interface']['defaultPrompt'])
 assert codex_market['name'] == 'dotfiles-local'
 assert codex_market['plugins'][0]['name'] == 'local-skills'
 assert codex_market['plugins'][0]['source'] == {'source': 'local', 'path': './plugins/local-skills'}
-for skill in ['dotfiles-verify', 'agent-usage-audit', 'agent-reach', 'worktree-open', 'work-scope-guard', 'source-provenance']:
+for skill in ['dotfiles-sync', 'agent-usage-audit', 'agent-reach', 'worktree-open', 'source-provenance']:
     assert (root / 'plugins/local-skills/skills' / skill / 'SKILL.md').exists(), skill
 assert not (root / 'plugins/local-skills/skills/cmux-handoff-runner/SKILL.md').exists()
 assert not (root / 'plugins/local-skills/skills/handover').exists()
 PY
 }
 
-@test "Korean writing skills live outside local-skills; session feedback audit stays" {
+@test "Korean writing skills live outside local-skills and retired skills stay removed" {
   python3 - <<PY
 import json
 from pathlib import Path
 
 root = Path('$REPO_ROOT')
 skills = root / 'plugins/local-skills/skills'
-audit = (skills / 'session-feedback-audit/SKILL.md').read_text()
 claude = json.loads((root / 'plugins/local-skills/.claude-plugin/plugin.json').read_text())
 codex = json.loads((root / 'plugins/local-skills/.codex-plugin/plugin.json').read_text())
 
@@ -1245,33 +1225,30 @@ codex = json.loads((root / 'plugins/local-skills/.codex-plugin/plugin.json').rea
 # im-not-ai copy. Neither ships from local-skills any more.
 for retired in ['korean-technical-terminology', 'humanize-korean']:
     assert not (skills / retired).exists(), retired
-assert 'JSONL session logs' in audit
-assert 'Latin script as proof of English' in audit
-assert '--min-files' in audit
-assert 'Canonical English' not in audit
 for manifest in (claude, codex):
-    assert 'session-feedback-audit' in manifest['keywords']
     for retired in ['korean-technical-terminology', 'humanize-korean', 'korean-slop-jsonl-audit', 'ai-slop']:
         assert retired not in manifest['keywords'], retired
 prompts = codex['interface']['defaultPrompt']
 assert not any('korean-technical-terminology' in p or 'humanize-korean' in p for p in prompts)
-assert any('session-feedback-audit' in prompt for prompt in prompts)
+for name in ['session-feedback-audit', 'work-scope-guard', 'premortem', 'agent-reap']:
+    assert not (skills / name).exists()
+    assert all(name not in m['keywords'] for m in (claude, codex))
+    assert not any(name in prompt.lower() for prompt in prompts)
 PY
 }
 
-@test "worktree-open skill prefers Tailscale Serve links before local fallback" {
+@test "worktree-open skill documents the local editor and T3 target" {
   skill="$REPO_ROOT/plugins/local-skills/skills/worktree-open/SKILL.md"
   helper="$REPO_ROOT/plugins/local-skills/skills/worktree-open/scripts/worktree_open.py"
 
   grep -q 'CODE_SERVER_BASE_URL' "$skill"
-  grep -q 'CODE_SERVER_TAILSCALE_HOST' "$skill"
-  grep -q 'CODE_SERVER_TAILSCALE_PORT' "$skill"
-  grep -q 'tailscale ip -4' "$skill"
+  grep -q 'environment-port' "$skill"
+  grep -q '127.0.0.1:8088' "$skill"
   grep -q 'scripts/worktree_open.py' "$skill"
   [ -x "$helper" ]
 }
 
-@test "worktree-open helper renders tailnet folder and workspace URLs" {
+@test "worktree-open helper renders loopback folder and workspace URLs" {
   repo="$TMPDIR_TEST/wt-main"
   feature="$TMPDIR_TEST/wt-feature"
   mkdir -p "$repo"
@@ -1285,10 +1262,10 @@ PY
   git -C "$repo" worktree add -q "$feature" feature/demo
 
   helper="$REPO_ROOT/plugins/local-skills/skills/worktree-open/scripts/worktree_open.py"
-  run env CODE_SERVER_TAILSCALE_HOST="testnode.tailnet.ts.net" PATH="/usr/bin:/bin" \
+  run env HOME="$TMPDIR_TEST" PATH="/usr/bin:/bin" \
     python3 "$helper" "$feature"
   [ "$status" -eq 0 ]
-  [[ "$output" == "https://testnode.tailnet.ts.net:10000/?folder="* ]]
+  [[ "$output" == "http://127.0.0.1:8088/?folder="* ]]
   [[ "$output" == *"%2Fwt-feature"* ]]
 
   run env XDG_CACHE_HOME="$TMPDIR_TEST/cache" CODE_SERVER_BASE_URL="http://127.0.0.1:8088/" PATH="/usr/bin:/bin" \
@@ -1311,7 +1288,7 @@ assert "wt-feature [feature/demo]" in names
 PY
 }
 
-@test "worktree-open helper falls back to local bind when tailscale is unavailable" {
+@test "worktree-open helper maps wildcard bind to loopback" {
   helper="$REPO_ROOT/plugins/local-skills/skills/worktree-open/scripts/worktree_open.py"
   home="$TMPDIR_TEST/worktree-open-home"
   mkdir -p "$home/.config/code-server"
@@ -1324,10 +1301,7 @@ YAML
   [ "$output" = "http://127.0.0.1:9090" ]
 }
 
-@test "skills.sh installs Matt Pocock grill-me as standalone upstream skill" {
-  grep -q 'mattpocock/skills' "$REPO_ROOT/scripts/skills.sh"
-  grep -q 'GRILL_ME_SKILL_URL' "$REPO_ROOT/scripts/skills.sh"
-
+@test "skills.sh skips retired upstream downloads on a fresh home" {
   home="$TMPDIR_TEST/upstream-skill-home"
   codex_home="$TMPDIR_TEST/upstream-skill-codex"
   mkdir -p "$home"
@@ -1335,8 +1309,10 @@ YAML
   run env HOME="$home" CODEX_HOME="$codex_home" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=true PATH="/usr/bin:/bin" bash "$REPO_ROOT/scripts/skills.sh" all
 
   [ "$status" -eq 0 ]
-  [[ "$output" == *"install upstream Claude skill grill-me"* ]]
-  [[ "$output" == *"install upstream Codex skill grill-me"* ]]
+  [[ "$output" != *"skill grill-me "* ]]
+  [[ "$output" != *"skill figma-implement-design "* ]]
+  [[ "$output" != *"skill orchestration "* ]]
+  [[ "$output" != *"install upstream "* ]]
   [ ! -e "$home/.claude" ]
   [ ! -e "$codex_home" ]
 }
@@ -1350,7 +1326,7 @@ YAML
   [ "$status" -eq 0 ]
   [[ "$output" == *"claude plugin marketplace add $REPO_ROOT"* ]]
   [[ "$output" == *"claude plugin install local-skills@dotfiles-local"* ]]
-  [[ "$output" == *"install local Codex skill dotfiles-verify"* ]]
+  [[ "$output" == *"install local Codex skill dotfiles-sync"* ]]
   [ ! -e "$home/.codex" ]
   [ ! -e "$home/.claude" ]
 }
@@ -1360,13 +1336,13 @@ YAML
   home="$TMPDIR_TEST/skills-stale-home"
   codex_home="$TMPDIR_TEST/skills-stale-codex"
   mkdir -p "$home" "$codex_home/skills"
-  ln -s "$REPO_ROOT/plugins/local-skills/skills/__nonexistent_stale__" "$codex_home/skills/cmux-handoff-runner"
+  ln -s "$REPO_ROOT/plugins/local-skills/skills/__nonexistent_stale__" "$codex_home/skills/obsolete-local-fixture"
 
   run env HOME="$home" CODEX_HOME="$codex_home" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=true PATH="/usr/bin:/bin" bash "$REPO_ROOT/scripts/skills.sh" codex
 
   [ "$status" -eq 0 ]
   [[ "$output" == *"remove stale local Codex skill symlink"* ]]
-  [ -L "$codex_home/skills/cmux-handoff-runner" ]
+  [ -L "$codex_home/skills/obsolete-local-fixture" ]
 }
 
 
@@ -1374,14 +1350,14 @@ YAML
   home="$TMPDIR_TEST/skills-stale-exec-home"
   codex_home="$TMPDIR_TEST/skills-stale-exec-codex"
   mkdir -p "$home" "$codex_home/skills"
-  ln -s "$REPO_ROOT/plugins/local-skills/skills/__nonexistent_stale__" "$codex_home/skills/cmux-handoff-runner"
+  ln -s "$REPO_ROOT/plugins/local-skills/skills/__nonexistent_stale__" "$codex_home/skills/obsolete-local-fixture"
 
   run env HOME="$home" CODEX_HOME="$codex_home" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=false PATH="/usr/bin:/bin" bash "$REPO_ROOT/scripts/skills.sh" codex
 
   [ "$status" -eq 0 ]
   [[ "$output" == *"Removed stale local Codex skill symlink"* ]]
-  [ ! -L "$codex_home/skills/cmux-handoff-runner" ]
-  [ ! -e "$codex_home/skills/cmux-handoff-runner" ]
+  [ ! -L "$codex_home/skills/obsolete-local-fixture" ]
+  [ ! -e "$codex_home/skills/obsolete-local-fixture" ]
 }
 
 
@@ -1417,27 +1393,26 @@ PY
 }
 
 @test "README documents Codex as first-class setup" {
-  grep -q 'Codex execution with goals, memories, and native subagents' "$REPO_ROOT/README.md"
-  grep -q 'scripts/codex.sh' "$REPO_ROOT/README.md"
-  grep -q '~/.codex/config.toml' "$REPO_ROOT/README.md"
-  grep -q '\[features\] goals = true' "$REPO_ROOT/README.md"
-  grep -q 'scripts/skills.sh codex' "$REPO_ROOT/README.md"
-  grep -q 'dotfiles-verify' "$REPO_ROOT/README.md"
-  grep -q 'agent-reach' "$REPO_ROOT/README.md"
+  grep -q 'Codex execution with goals and native subagents. Automatic memory is disabled' "$REPO_ROOT/REFERENCE.md"
+  grep -q 'scripts/codex.sh' "$REPO_ROOT/REFERENCE.md"
+  grep -q '~/.codex/config.toml' "$REPO_ROOT/REFERENCE.md"
+  grep -q '\[features\] goals = true' "$REPO_ROOT/REFERENCE.md"
+  grep -q 'scripts/skills.sh codex' "$REPO_ROOT/REFERENCE.md"
+  grep -q 'dotfiles-sync' "$REPO_ROOT/REFERENCE.md"
+  grep -q 'agent-reach' "$REPO_ROOT/REFERENCE.md"
 
   # README stays focused on repo-owned setup, not per-machine auth/profile steps.
-  ! grep -q 'codex login' "$REPO_ROOT/README.md"
-  ! grep -q 'codex login --device-auth' "$REPO_ROOT/README.md"
-  ! grep -q 'codex --profile yolo' "$REPO_ROOT/README.md"
-  ! grep -q 'claude setup-token' "$REPO_ROOT/README.md"
-  ! grep -q 'claude --dangerously-skip-permissions' "$REPO_ROOT/README.md"
+  ! grep -q 'codex login' "$REPO_ROOT/REFERENCE.md"
+  ! grep -q 'codex login --device-auth' "$REPO_ROOT/REFERENCE.md"
+  ! grep -q 'codex --profile yolo' "$REPO_ROOT/REFERENCE.md"
+  ! grep -q 'claude setup-token' "$REPO_ROOT/REFERENCE.md"
+  ! grep -q 'claude --dangerously-skip-permissions' "$REPO_ROOT/REFERENCE.md"
 
   # README describes Codex MCP entries by name without hardcoding exact
   # [mcp_servers.*] token — the prose moves when entries are added/removed.
-  grep -q 'mcp_servers' "$REPO_ROOT/README.md"
-  grep -q 'personal/default \[Figma hosted MCP\]' "$REPO_ROOT/README.md"
-  grep -q 'Company Figma context is separate' "$REPO_ROOT/README.md"
-  grep -q 'figma-developer-mcp' "$REPO_ROOT/README.md"
+  grep -q 'mcp_servers' "$REPO_ROOT/REFERENCE.md"
+  grep -q 'OpenAI Docs MCP' "$REPO_ROOT/REFERENCE.md"
+  ! grep -q 'configs/atlassian-mcp/' "$REPO_ROOT/REFERENCE.md"
 }
 
 @test "Claude plugin install settings and docs stay aligned" {
@@ -1450,19 +1425,16 @@ from pathlib import Path
 root = Path(sys.argv[1])
 settings = json.loads((root / "configs/claude-settings.json").read_text())
 assert settings["enabledPlugins"] == {
-    "claude-hud@claude-hud": True,
     "security-guidance@claude-plugins-official": True,
     "pyright-lsp@claude-plugins-official": True,
     "typescript-lsp@claude-plugins-official": True,
     "jdtls-lsp@claude-plugins-official": True,
     "local-skills@dotfiles-local": True,
-    "ui-clone-skills@voidmatcha": True,
 }
 
 script = (root / "scripts/claude.sh").read_text()
 plugins = re.search(r"PLUGINS=\((.*?)\n\)", script, re.S).group(1)
 for plugin in (
-    "claude-hud@claude-hud",
     "security-guidance@claude-plugins-official",
     "pyright-lsp@claude-plugins-official",
     "typescript-lsp@claude-plugins-official",
@@ -1474,22 +1446,71 @@ for retired in (
     "review-loop@hamel-review",
     "comprehensive-review@claude-code-workflows",
     "session-wrap",
-    "claude-mem@thedotmack",
 ):
     assert retired not in plugins
 
 retired_plugins = re.search(r"RETIRED_PLUGINS=\((.*?)\n\)", script, re.S).group(1)
-assert "claude-mem@thedotmack" in retired_plugins
+assert "codex@openai-codex" in retired_plugins
+assert "claude-hud@claude-hud" not in retired_plugins
+assert "claude-hud@claude-hud" not in plugins
+source_plugins = re.search(r"RETIRED_SOURCE_PLUGINS=\((.*?)\n\)", script, re.S).group(1)
+assert "claude-hud@claude-hud|claude-hud|jarrodwatts/claude-hud" in source_plugins
 retired_marketplaces = re.search(r"RETIRED_MARKETPLACES=\((.*?)\n\)", script, re.S).group(1)
-assert "thedotmack" in retired_marketplaces
+assert "openai-codex" in retired_marketplaces
+# A company marketplace can reuse the name, so it is never retired by name.
+assert '"claude-hud"' not in retired_marketplaces
 PY
   grep -q 'claude plugin list' "$REPO_ROOT/scripts/claude.sh"
   grep -q 'scripts/skills.sh" claude' "$REPO_ROOT/scripts/claude.sh"
-  grep -q 'local-skills@dotfiles-local' "$REPO_ROOT/README.md"
-  grep -Fq 'ui-clone-skills@voidmatcha' "$REPO_ROOT/README.md"
-  grep -Fq 'enabled globally' "$REPO_ROOT/README.md"
-  grep -Fq '.claude/settings.local.json' "$REPO_ROOT/README.md"
+  grep -q 'local-skills@dotfiles-local' "$REPO_ROOT/REFERENCE.md"
+  grep -Fq 'does not install or update `e2e-skills` or `ui-clone-skills`' "$REPO_ROOT/REFERENCE.md"
   grep -Fq 'any(.plugins[$p][]?; .scope == "user")' "$REPO_ROOT/scripts/claude.sh"
+}
+
+_run_source_plugin_retirement() {
+  local home="$1" bin="$2" log="$3"
+  local runner="$BATS_TEST_TMPDIR/run-source-plugin-retirement-$RANDOM.sh"
+  {
+    printf 'source %q\n' "$REPO_ROOT/scripts/lib/common.sh"
+    sed -n '/^INSTALLED_PLUGIN_FILTER=/,/^MARKETPLACE_SOURCE_FILTER=/p' "$REPO_ROOT/scripts/claude.sh"
+    sed -n '/^retire_source_plugin() {/,/^}/p' "$REPO_ROOT/scripts/claude.sh"
+    printf '%s\n' 'KNOWN_MARKETPLACES_JSON="$HOME/.claude/plugins/known_marketplaces.json"'
+    printf '%s\n' 'INSTALLED_PLUGINS_JSON="$HOME/.claude/plugins/installed_plugins.json"'
+    printf '%s\n' 'retire_source_plugin "claude-hud@claude-hud" "claude-hud" "jarrodwatts/claude-hud"'
+  } > "$runner"
+  HOME="$home" PATH="$bin:/usr/bin:/bin" CLAUDE_PLUGIN_LOG="$log" \
+    DRY_RUN=false bash "$runner"
+}
+
+@test "Claude retires only the public claude-hud source" {
+  local bin="$BATS_TEST_TMPDIR/source-plugin-bin"
+  mkdir -p "$bin"
+  cat > "$bin/claude" <<'SH'
+#!/bin/sh
+printf '%s\n' "$*" >> "$CLAUDE_PLUGIN_LOG"
+SH
+  chmod +x "$bin/claude"
+  ln -s "$(command -v jq)" "$bin/jq"
+
+  local source home log
+  for source in "jarrodwatts/claude-hud" "company/claude-hud"; do
+    home="$BATS_TEST_TMPDIR/source-plugin-${source%%/*}"
+    log="$BATS_TEST_TMPDIR/source-plugin-${source%%/*}.log"
+    mkdir -p "$home/.claude/plugins"
+    printf '{"claude-hud":{"source":{"repo":"%s"}}}\n' "$source" \
+      > "$home/.claude/plugins/known_marketplaces.json"
+    printf '{"plugins":{"claude-hud@claude-hud":[{"scope":"user"}]}}\n' \
+      > "$home/.claude/plugins/installed_plugins.json"
+
+    run _run_source_plugin_retirement "$home" "$bin" "$log"
+    [ "$status" -eq 0 ]
+    if [ "$source" = "jarrodwatts/claude-hud" ]; then
+      [ "$(cat "$log")" = $'plugin uninstall --scope user --yes claude-hud@claude-hud\nplugin marketplace remove claude-hud' ]
+    else
+      [ ! -e "$log" ]
+      [[ "$output" == *"Preserving claude-hud@claude-hud"* ]]
+    fi
+  done
 }
 
 @test "Claude setup prunes retired global skill packages" {
@@ -1526,6 +1547,11 @@ _run_retired_mcp_cleanup() {
 {
   "mcpServers": {
     "chrome-devtools": {"command": "npx", "args": ["chrome-devtools-mcp@latest"]},
+    "linkedin": {"command": "npx", "args": ["linkedin-mcp"]},
+    "figma-developer-mcp": {},
+    "zeplin": {},
+    "exa": {},
+    "context7": {},
     "keep-me": {"command": "uvx", "args": ["keep-me"]}
   }
 }
@@ -1551,119 +1577,48 @@ SH
   run _run_retired_mcp_cleanup "$home" "$bin" "$log"
 
   [ "$status" -eq 0 ]
-  [ "$(cat "$log")" = "mcp remove --scope user chrome-devtools" ]
+  [ "$(cat "$log")" = $'mcp remove --scope user chrome-devtools\nmcp remove --scope user linkedin\nmcp remove --scope user figma-developer-mcp\nmcp remove --scope user zeplin' ]
   python3 - "$home/.claude.json" <<'PY'
 import json
 import sys
 
 servers = json.load(open(sys.argv[1]))["mcpServers"]
 assert "chrome-devtools" not in servers
-assert "keep-me" in servers
+assert "linkedin" not in servers
+assert set(servers) == {"keep-me", "context7", "exa"}
 PY
-  grep -Fq 'chrome-devtools' "$REPO_ROOT/README.md"
-  grep -Fq 'retired user-scope MCP' "$REPO_ROOT/README.md"
+  grep -Fq 'chrome-devtools' "$REPO_ROOT/REFERENCE.md"
+  grep -Fq 'retired user-scope MCP' "$REPO_ROOT/REFERENCE.md"
 }
 
-@test "Atlassian MCP profiles are disabled and token-routed" {
+@test "retired design and Atlassian MCPs stay out of shared settings" {
   python3 - "$REPO_ROOT" <<'PY'
 import json
 import sys
 import tomllib
 from pathlib import Path
 
-root = Path(sys.argv[1])
-codex = tomllib.loads((root / "configs/codex/config.toml").read_text())
-names = {"atlassian-personal-ro", "atlassian-work-ro", "atlassian-work-rw"}
-assert names <= set(codex["mcp_servers"])
-settings = json.loads((root / "configs/claude-settings.json").read_text())
-allowed = {entry["serverName"] for entry in settings["allowedMcpServers"]}
-assert names <= allowed
-assert names.isdisjoint(settings["enabledMcpjsonServers"])
-
-profile_dir = root / "configs/atlassian-mcp"
-profiles = sorted(profile_dir.glob("*.json"))
-assert {path.stem for path in profiles} == {
-    "personal-ro",
-    "work-ro",
-    "work-rw",
-}
-assert not (root / "configs/atlassian-mcp.json").exists()
-
-for name in names:
-    assert codex["mcp_servers"][name]["enabled"] is False
-    assert codex["mcp_servers"][name]["url"] == "https://mcp.atlassian.com/v1/mcp"
-
-for path in profiles:
-    profile = json.loads(path.read_text())
-    assert len(profile["mcpServers"]) == 1
-    name, server = next(iter(profile["mcpServers"].items()))
-    assert name in names
-    assert server["url"] == "https://mcp.atlassian.com/v1/mcp"
-    assert "${ATLASSIAN_" in server["headers"]["Authorization"]
+root = Path(sys.argv[1]) / "configs"
+settings = json.loads((root / "claude-settings.json").read_text())
+names = set(tomllib.loads((root / "codex/config.toml").read_text())["mcp_servers"])
+names.update(json.loads((root / "mcp.json").read_text())["mcpServers"])
+names.update(entry["serverName"] for entry in settings["allowedMcpServers"])
+names.update(settings["enabledMcpjsonServers"])
+assert not any(name.startswith(("figma", "atlassian", "zeplin")) for name in names)
+assert not list((root / "atlassian-mcp").glob("*.json"))
+assert not (root / "atlassian-mcp.json").exists()
+assert {"context7", "exa", "openaiDeveloperDocs"} <= names
+overrides = settings["skillOverrides"]
+assert "e2e-reviewer" in overrides and "playwright-test-generator" in overrides
+assert not set(overrides).intersection({"e2e-test-reviewer", "e2e-test-debugger", "playwright-debugger", "cypress-debugger", "project-session-manager"})
 PY
 }
 
-_run_ui_clone_staging_cleanup() {
-  local home="$1" override="${2:-}" runner="$BATS_TEST_TMPDIR/run-ui-cleanup-$RANDOM.sh"
-  {
-    printf '%s\n' 'info() { printf "INFO: %s\\n" "$*"; }'
-    printf '%s\n' 'warn() { printf "WARN: %s\\n" "$*"; }'
-    sed -n '/^cleanup_ui_clone_staging_venv() {/,/^}/p' "$BATS_TEST_DIRNAME/../scripts/claude.sh"
-    printf '%s\n' 'cleanup_ui_clone_staging_venv'
-  } > "$runner"
-  HOME="$home" UI_CLONE_CLAUDE_SRC_DIR="$override" bash "$runner"
-}
-
-@test "Claude cleanup removes only the default disposable ui-clone venv" {
-  local home="$BATS_TEST_TMPDIR/ui-cleanup-home"
-  local default_venv="$home/.local/share/ui-clone-skills-claude-src/.venv"
-  local override="$BATS_TEST_TMPDIR/real-project"
-  mkdir -p "$default_venv" "$override/.venv"
-  printf 'default\n' > "$default_venv/marker"
-  printf 'project\n' > "$override/.venv/marker"
-
-  run _run_ui_clone_staging_cleanup "$home" "$override"
-
-  [ "$status" -eq 0 ]
-  [ ! -e "$default_venv" ]
-  [ -f "$override/.venv/marker" ]
-}
-
-@test "Claude cleanup rejects symlinked ui-clone staging sources" {
-  local home="$BATS_TEST_TMPDIR/ui-source-link-home"
-  local outside="$BATS_TEST_TMPDIR/ui-source-link-outside"
-  mkdir -p "$home/.local/share" "$outside/.venv"
-  printf 'keep\n' > "$outside/.venv/marker"
-  ln -s "$outside" "$home/.local/share/ui-clone-skills-claude-src"
-
-  run _run_ui_clone_staging_cleanup "$home"
-
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"refusing symlinked staging source"* ]]
-  [ -f "$outside/.venv/marker" ]
-}
-
-@test "Claude cleanup rejects a symlinked ui-clone venv" {
-  local home="$BATS_TEST_TMPDIR/ui-venv-link-home"
-  local source="$home/.local/share/ui-clone-skills-claude-src"
-  local outside="$BATS_TEST_TMPDIR/ui-venv-link-outside"
-  mkdir -p "$source" "$outside"
-  printf 'keep\n' > "$outside/marker"
-  ln -s "$outside" "$source/.venv"
-
-  run _run_ui_clone_staging_cleanup "$home"
-
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"refusing symlinked staging venv"* ]]
-  [ -f "$outside/marker" ]
-}
-
-@test "Claude setup removes machine-local ui-clone marketplace from tracked settings" {
+@test "Claude setup removes machine-local marketplace paths from tracked settings" {
   home="$TMPDIR_TEST/claude-home"
   dotfiles="$TMPDIR_TEST/claude-dotfiles"
   bin="$TMPDIR_TEST/bin"
-  ui_clone="$TMPDIR_TEST/ui-clone-skills"
-  mkdir -p "$home/.claude/plugins/session-wrap" "$dotfiles/configs" "$bin" "$ui_clone/.claude-plugin"
+  mkdir -p "$home/.claude/plugins/session-wrap" "$dotfiles/configs" "$bin"
   cat > "$dotfiles/configs/claude-settings.json" <<'JSON'
 {
   "extraKnownMarketplaces": {
@@ -1683,11 +1638,6 @@ _run_ui_clone_staging_cleanup() {
 }
 JSON
   printf '{"mcpServers":{}}\n' > "$dotfiles/configs/mcp.json"
-  cat > "$ui_clone/install.sh" <<'SH'
-#!/bin/sh
-exit 0
-SH
-  chmod +x "$ui_clone/install.sh"
   for cmd in ralph skills npx git claude npm; do
     cat > "$bin/$cmd" <<'SH'
 #!/bin/sh
@@ -1698,7 +1648,7 @@ SH
   ln -s "$(command -v jq)" "$bin/jq"
   ln -s "$(command -v envsubst)" "$bin/envsubst"
 
-  run bash -c "env HOME='$home' DOTFILES_DIR='$dotfiles' DRY_RUN=false NON_INTERACTIVE=true UI_CLONE_INSTALL_DIR='$ui_clone' PATH='$bin:/usr/bin:/bin' bash '$REPO_ROOT/scripts/claude.sh'"
+  run bash -c "env HOME='$home' DOTFILES_DIR='$dotfiles' DRY_RUN=false NON_INTERACTIVE=true PATH='$bin:/usr/bin:/bin' bash '$REPO_ROOT/scripts/claude.sh'"
 
   [ "$status" -eq 0 ]
   python3 - "$dotfiles/configs/claude-settings.json" <<'PY'
@@ -1731,7 +1681,7 @@ PY
 @test "crawler tooling is installed and documented" {
   grep -q 'ensure_npm_global_latest "defuddle" "defuddle"' "$REPO_ROOT/scripts/dev.sh"
   grep -q 'npm install -g "${package}@latest"' "$REPO_ROOT/scripts/lib/common.sh"
-  grep -q 'defuddle parse <url> --markdown' "$REPO_ROOT/README.md"
+  grep -q 'defuddle parse <url> --markdown' "$REPO_ROOT/REFERENCE.md"
 }
 
 @test "Claude settings deny secret reads and risky remote surfaces" {
@@ -1790,19 +1740,13 @@ mcp = json.loads((Path('$REPO_ROOT') / 'configs/mcp.json').read_text())
 assert cfg['enableAllProjectMcpServers'] is False
 assert cfg['enabledMcpjsonServers'] == [
     'context7',
-    'figma-developer-mcp',
 ]
 assert cfg['disabledMcpjsonServers'] == []
 assert cfg['allowManagedMcpServersOnly'] is True
 assert cfg['allowedMcpServers'] == [
+    {'serverName': 't3-code'},
     {'serverName': 'context7'},
     {'serverName': 'exa'},
-    {'serverName': 'linkedin'},
-    {'serverName': 'figma-developer-mcp'},
-    {'serverName': 'zeplin'},
-    {'serverName': 'atlassian-personal-ro'},
-    {'serverName': 'atlassian-work-ro'},
-    {'serverName': 'atlassian-work-rw'},
 ]
 assert {'serverName': 'filesystem'} in cfg['deniedMcpServers']
 assert 'serena' not in mcp['mcpServers']
@@ -1933,10 +1877,9 @@ PY
   done
 }
 
-@test "codex.sh registers pretool-guard idempotently and leaves Orca hooks to Orca" {
+@test "codex.sh registers pretool-guard idempotently" {
   home="$TMPDIR_TEST/codex-guard-home"
-  mkdir -p "$home/.codex" "$home/.orca/agent-hooks"
-  printf '#!/bin/sh\ncat >/dev/null\n' > "$home/.orca/agent-hooks/codex-hook.sh"
+  mkdir -p "$home/.codex"
   printf '%s\n' '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"sh other-tool.sh"}]}]}}' > "$home/.codex/hooks.json"
   fn="$TMPDIR_TEST/guard-fn.sh"
   sed -n '/^ensure_guard_codex_hook() {/,/^}/p' "$REPO_ROOT/scripts/codex.sh" > "$fn"
@@ -2151,15 +2094,15 @@ PY
 }
 
 @test "README documents actual operational tripwires" {
-  grep -q 'Agent operational tripwires, not security controls' "$REPO_ROOT/README.md"
-  grep -q 'These tripwires are not a security boundary' "$REPO_ROOT/README.md"
-  grep -Fq 'hook for Bash in Claude (settings) and Codex' "$REPO_ROOT/README.md"
-  grep -q 'pretool-guard' "$REPO_ROOT/README.md"
-  grep -q 'skill-md-edit-warn' "$REPO_ROOT/README.md"
-  grep -q 'permissions.deny' "$REPO_ROOT/README.md"
-  grep -q 'MCP governance' "$REPO_ROOT/README.md"
-  ! grep -q 'op run --env-file .env -- <command>' "$REPO_ROOT/README.md"
-  ! grep -q "sops exec-env secrets.enc.env '<command>'" "$REPO_ROOT/README.md"
+  grep -q 'Agent operational tripwires, not security controls' "$REPO_ROOT/REFERENCE.md"
+  grep -q 'These tripwires are not a security boundary' "$REPO_ROOT/REFERENCE.md"
+  grep -Fq 'hook for Bash in Claude (settings) and Codex' "$REPO_ROOT/REFERENCE.md"
+  grep -q 'pretool-guard' "$REPO_ROOT/REFERENCE.md"
+  grep -q 'skill-md-edit-warn' "$REPO_ROOT/REFERENCE.md"
+  grep -q 'permissions.deny' "$REPO_ROOT/REFERENCE.md"
+  grep -q 'MCP governance' "$REPO_ROOT/REFERENCE.md"
+  ! grep -q 'op run --env-file .env -- <command>' "$REPO_ROOT/REFERENCE.md"
+  ! grep -q "sops exec-env secrets.enc.env '<command>'" "$REPO_ROOT/REFERENCE.md"
 }
 
 @test "Claude PreToolUse guard fails open on empty stdin (timeout safety)" {
@@ -2209,26 +2152,21 @@ JSON
   grep -q 'configs/agents/git-master.md' "$REPO_ROOT/install.sh"
 }
 
-@test "AGENTS.md stays compact while detailed routing lives in README" {
+@test "AGENTS.md stays compact while detailed routing lives in the reference" {
   grep -q '<10 enabled' "$REPO_ROOT/configs/AGENTS.md"
   grep -q "dotfiles repo's" "$REPO_ROOT/configs/AGENTS.md"
-  run grep -q 'Commit message protocol' "$REPO_ROOT/configs/AGENTS.md"
-  [ "$status" -ne 0 ]
-  grep -q 'Commit message protocol' "$REPO_ROOT/README.md"
-  grep -q 'Confidence:' "$REPO_ROOT/README.md"
-  grep -q 'Rejected:' "$REPO_ROOT/README.md"
-  grep -q 'Tool routing' "$REPO_ROOT/README.md"
-  grep -q 'Jina Reader' "$REPO_ROOT/README.md"
-  grep -q 'pyright-lsp' "$REPO_ROOT/README.md"
-  grep -q 'agent-browser' "$REPO_ROOT/README.md"
-  grep -q 'qualitative token-pressure control' "$REPO_ROOT/README.md"
-  grep -q 'targeted browser observation' "$REPO_ROOT/README.md"
+  grep -q 'Tool routing' "$REPO_ROOT/REFERENCE.md"
+  grep -q 'Jina Reader' "$REPO_ROOT/REFERENCE.md"
+  grep -q 'pyright-lsp' "$REPO_ROOT/REFERENCE.md"
+  grep -q 'agent-browser' "$REPO_ROOT/REFERENCE.md"
+  grep -q 'qualitative token-pressure control' "$REPO_ROOT/REFERENCE.md"
+  grep -q 'targeted browser observation' "$REPO_ROOT/REFERENCE.md"
 }
 
 @test "Claude wrapper documents the actual shared AGENTS import path" {
   grep -Fqx '@~/.agent/AGENTS.md' "$REPO_ROOT/configs/CLAUDE.md"
-  grep -Fq '@~/.agent/AGENTS.md' "$REPO_ROOT/README.md"
-  grep -Fq 'imports ~/.agent/AGENTS.md' "$REPO_ROOT/README.md"
+  grep -Fq '@~/.agent/AGENTS.md' "$REPO_ROOT/REFERENCE.md"
+  grep -Fq 'imports ~/.agent/AGENTS.md' "$REPO_ROOT/REFERENCE.md"
 }
 
 @test "codex.sh installs the Codex CLI alone, without oh-my-codex" {
@@ -2242,27 +2180,11 @@ JSON
   [ "$status" -ne 0 ]
 }
 
-@test "claude.sh installs ui-clone-skills via upstream installer (not skills CLI)" {
-  # The `skills add` path skips required system tooling and the ui_clone/
-  # Python package — README upstream explicitly warns against it.
-  run grep -E '^\s*"voidmatcha/ui-clone-skills"' "$REPO_ROOT/scripts/claude.sh"
+@test "Claude setup leaves external skill packages to their own repositories" {
+  run grep -E 'skills add|github.com/voidmatcha/ui-clone-skills|UI_CLONE_DIR' "$REPO_ROOT/scripts/claude.sh"
   [ "$status" -ne 0 ]
-  grep -q 'github.com/voidmatcha/ui-clone-skills.git' "$REPO_ROOT/scripts/claude.sh"
-  grep -q 'UI_CLONE_DIR' "$REPO_ROOT/scripts/claude.sh"
-  grep -q 'install.sh' "$REPO_ROOT/scripts/claude.sh"
-}
-
-@test "Claude global skill bootstrap is limited to the E2E package" {
-  python3 - "$REPO_ROOT/scripts/claude.sh" <<'PY'
-import re
-import sys
-from pathlib import Path
-
-script = Path(sys.argv[1]).read_text()
-block = re.search(r"SKILL_REPOS=\((.*?)\n\)", script, re.S).group(1)
-entries = re.findall(r'^\s*"([^"]+)"', block, re.M)
-assert entries == ["voidmatcha/e2e-skills"]
-PY
+  run grep -F '"ui-clone-skills@voidmatcha"' "$REPO_ROOT/configs/claude-settings.json"
+  [ "$status" -ne 0 ]
 }
 
 @test "claude.sh installs Claude Code via native installer, not Homebrew cask" {
@@ -2303,7 +2225,7 @@ PY
   run bash -n "$helper"
   [ "$status" -eq 0 ]
 
-  grep -q 'local-preview-server' "$REPO_ROOT/README.md"
+  grep -q 'local-preview-server' "$REPO_ROOT/REFERENCE.md"
 
   python3 - <<PY
 import json
@@ -2318,7 +2240,7 @@ for path in [
     assert 'local preview' in data['description'].lower() or 'preview' in data['description'].lower()
     assert 'local-preview' in data['keywords']
     assert 'server' in data['keywords']
-    assert 'tailscale' in data['keywords']
+    assert 'environment-port' in data['keywords']
     assert 'local-preview-server' in (root / 'plugins/local-skills/skills/local-preview-server/SKILL.md').read_text()
 PY
 }
@@ -2339,7 +2261,7 @@ PY
   [ -n "$actual_port" ]
   [ "$local_url" = "http://127.0.0.1:$actual_port/report%20file.html" ]
   [ "$(extract_key_value LOCAL_VERIFY "$output")" = "ok" ]
-  [ "$(extract_key_value TAILNET_VERIFY "$output")" = "unavailable" ]
+  [[ "$output" == *'T3_TARGET={"kind":"environment-port","port":'"$actual_port"',"path":"/report%20file.html"}'* ]]
 
   run curl -fsS "$local_url"
   [ "$status" -eq 0 ]
@@ -2408,7 +2330,7 @@ SH
   run env HOME="$home" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=true PATH="$bin:$PATH" bash "$REPO_ROOT/scripts/claude.sh"
 
   [ "$status" -eq 0 ]
-  [[ "$output" == *"figma-developer-mcp"* ]]
+  [[ "$output" == *"exa"* ]]
   [[ "$output" == *"<redacted>"* ]]
   [[ "$output" != *"FIGMA_SECRET_SHOULD_NOT_PRINT"* ]]
   [[ "$output" != *"EXA_SECRET_SHOULD_NOT_PRINT"* ]]
@@ -2422,62 +2344,14 @@ import tomllib
 cfg = tomllib.loads((Path('$REPO_ROOT') / 'configs/codex/config.toml').read_text())
 servers = cfg['mcp_servers']
 assert servers['openaiDeveloperDocs']['url'] == 'https://developers.openai.com/mcp'
-assert servers['figma']['url'] == 'https://mcp.figma.com/mcp'
-assert servers['figma']['tool_timeout_sec'] == 120
-assert servers['figma-desktop']['url'] == 'http://127.0.0.1:3845/mcp'
-assert servers['figma-desktop']['enabled'] is False
-text = (Path('$REPO_ROOT') / 'configs/codex/config.toml').read_text()
-assert 'Figma hosted — personal/default Codex design-context path' in text
-assert 'Company overlay disables this hosted server by default' in text
-assert 'Figma Desktop — local-only fallback' in text
-assert 'company/local fallback' not in text
+assert servers['context7']['url'] == 'https://mcp.context7.com/mcp'
+assert set(servers) == {'openaiDeveloperDocs', 'context7'}
 PY
 }
 
-@test "official Zeplin MCP is pinned and disabled until a profile provides its token" {
-  [ -n "$PYTHON_TOMLLIB" ] || skip "no python3 with tomllib available"
-  "$PYTHON_TOMLLIB" - <<PY
-from pathlib import Path
-import json
-import tomllib
-
-root = Path('$REPO_ROOT')
-codex = tomllib.loads((root / 'configs/codex/config.toml').read_text())
-zeplin = codex['mcp_servers']['zeplin']
-assert zeplin['command'] == 'npx'
-assert zeplin['args'] == ['-y', '@zeplin/mcp-server@1.0.6']
-assert zeplin['enabled'] is False
-
-mcp = json.loads((root / 'configs/mcp.json').read_text())['mcpServers']['zeplin']
-assert mcp['command'] == 'npx'
-assert mcp['args'] == ['-y', '@zeplin/mcp-server@1.0.6']
-assert mcp['env']['ZEPLIN_ACCESS_TOKEN'] == '\${ZEPLIN_ACCESS_TOKEN}'
-
-settings = json.loads((root / 'configs/claude-settings.json').read_text())
-allowed = {entry['serverName'] for entry in settings['allowedMcpServers']}
-assert 'zeplin' in allowed
-assert 'zeplin' not in settings['enabledMcpjsonServers']
-PY
-}
-
-@test "skills.sh installs pinned Figma Codex skill in dry-run" {
-  home="$TMPDIR_TEST/figma-skill-home"
-  codex_home="$TMPDIR_TEST/figma-skill-codex"
-  mkdir -p "$home" "$codex_home"
-
-  run env HOME="$home" CODEX_HOME="$codex_home" DOTFILES_DIR="$REPO_ROOT" DRY_RUN=true PATH="/usr/bin:/bin" bash "$REPO_ROOT/scripts/skills.sh" codex
-
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"figma-implement-design"* ]]
-  grep -q 'OPENAI_SKILLS_REF=.*a8924c2a35cfa290458852c4fad17c9133054c2e' "$REPO_ROOT/scripts/skills.sh"
-}
-
-@test "services serve the tailnet by default with an opt-out and wrappers parse" {
-  bash -n "$REPO_ROOT/scripts/services.sh" "$REPO_ROOT/scripts/caffeinate-launch.sh" "$REPO_ROOT/scripts/orca-serve-launch.sh"
-  grep -q 'ENABLE_TAILSCALE_SERVE:-1' "$REPO_ROOT/scripts/services.sh"
-  grep -q 'ENABLE_TAILSCALE_SERVE=0' "$REPO_ROOT/scripts/services.sh"
-  run grep -E 'ENABLE_TAILSCALE_SERVE:-0' "$REPO_ROOT/scripts/services.sh"
-  [ "$status" -eq 1 ]
+@test "services keep local bind and wrappers parse" {
+  bash -n "$REPO_ROOT/scripts/services.sh" "$REPO_ROOT/scripts/caffeinate-launch.sh"
+  grep -q 'bind-addr: 127.0.0.1:8088' "$REPO_ROOT/scripts/services.sh"
   grep -q 'CAFFEINATE_ARGS:--s' "$REPO_ROOT/scripts/caffeinate-launch.sh"
 }
 
@@ -2527,75 +2401,16 @@ assert "enabled" not in servers["context7"]
 PY
 }
 
-@test "local-preview-server defaults to localhost and documents tailnet-first exposure" {
+@test "local-preview-server defaults to localhost and documents T3 environment ports" {
   helper="$REPO_ROOT/plugins/local-skills/skills/local-preview-server/scripts/local-preview-server.sh"
   skill="$REPO_ROOT/plugins/local-skills/skills/local-preview-server/SKILL.md"
 
   grep -q 'LOCAL_PREVIEW_BIND_ADDR:-127.0.0.1' "$helper"
-  grep -q -- '--tailscale-serve' "$helper"
-  grep -q -- '--tailscale-serve' "$skill"
-  grep -q 'The default bind address is `127.0.0.1`' "$REPO_ROOT/README.md"
+  grep -q -- 'environment-port' "$helper"
+  grep -q -- 'environment-port' "$skill"
+  grep -q 'The default bind address is `127.0.0.1`' "$REPO_ROOT/REFERENCE.md"
   run grep -F 'python3 -m http.server -b 0.0.0.0' "$helper"
   [ "$status" -eq 1 ]
-}
-
-@test "local-preview-server tailnet mode keeps localhost bind and owns serve rule" {
-  helper="$REPO_ROOT/plugins/local-skills/skills/local-preview-server/scripts/local-preview-server.sh"
-  preview_dir="$TMPDIR_TEST/local-preview-tailnet"
-  bin="$TMPDIR_TEST/local-preview-bin"
-  tailscale_log="$TMPDIR_TEST/tailscale.log"
-  tailscale_state="$TMPDIR_TEST/tailscale.state"
-  mkdir -p "$preview_dir" "$bin"
-  printf 'tailnet preview' > "$preview_dir/index.html"
-
-  cat > "$bin/tailscale" <<'SH'
-#!/bin/bash
-printf '%s\n' "$*" >> "$TAILSCALE_LOG"
-if [ "$1 $2 $3" = "serve status --json" ]; then
-  if [ -f "$TAILSCALE_STATE" ]; then
-    port="$(cat "$TAILSCALE_STATE")"
-    printf '{"TCP":{"%s":{"HTTP":true}},"Web":{"127.0.0.1:%s":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:%s"}}}}}\n' \
-      "$port" "$port" "$port"
-  else
-    printf '{}\n'
-  fi
-  exit 0
-fi
-if [ "$1" = "serve" ]; then
-  if [ "${!#}" = "off" ]; then
-    rm -f "$TAILSCALE_STATE"
-  else
-    for arg in "$@"; do
-      case "$arg" in --http=*) printf '%s\n' "${arg#--http=}" > "$TAILSCALE_STATE" ;; esac
-    done
-  fi
-  exit 0
-fi
-if [ "$1" = "status" ] && [ "$2" = "--json" ]; then
-  printf '{"Self":{"DNSName":"127.0.0.1"}}'
-  exit 0
-fi
-if [ "$1" = "ip" ] && [ "$2" = "-4" ]; then
-  printf '127.0.0.1\n'
-  exit 0
-fi
-exit 1
-SH
-  chmod +x "$bin/tailscale"
-
-  port="$(free_tcp_port)"
-  run env TAILSCALE_LOG="$tailscale_log" TAILSCALE_STATE="$tailscale_state" PATH="$bin:/usr/bin:/bin" \
-    "$helper" start --path "$preview_dir" --port "$port" --tailscale-serve
-
-  [ "$status" -eq 0 ]
-  [ "$(extract_key_value BIND_ADDR "$output")" = "127.0.0.1" ]
-  [ "$(extract_key_value TAILNET_URL "$output")" = "http://127.0.0.1:$port/" ]
-  grep -q -- "serve --bg --http=$port --set-path=/ http://127.0.0.1:$port" "$tailscale_log"
-
-  run env TAILSCALE_LOG="$tailscale_log" TAILSCALE_STATE="$tailscale_state" PATH="$bin:/usr/bin:/bin" \
-    "$helper" stop --port "$port"
-  [ "$status" -eq 0 ]
-  grep -q -- "serve --bg --http=$port --set-path=/ off" "$tailscale_log"
 }
 
 @test "rtk safety report counts fallback bypass and rerun candidates" {
@@ -2643,6 +2458,7 @@ JSONL
     --since '2026-01-01T00:00:00+00:00' \
     --rtk-events "$rtk_events" \
     --claude-dir "$claude_dir" \
+    --antigravity-dir "$TMPDIR_TEST/empty-antigravity" \
     --codex-dir "$codex_dir" \
     --format markdown
 
@@ -2669,7 +2485,7 @@ JSONL
 
 @test "authenticated browser routing separates identities without ambient Chrome debugging" {
   files=(
-    "$REPO_ROOT/README.md"
+    "$REPO_ROOT/REFERENCE.md"
     "$REPO_ROOT/configs/AGENTS.md"
     "$REPO_ROOT/plugins/local-skills/skills/agent-reach/SKILL.md"
     "$REPO_ROOT/plugins/local-skills/skills/agent-reach/references/web.md"
@@ -2685,8 +2501,8 @@ JSONL
     [ "$status" -eq 1 ]
   done
 
-  grep -Fq '.local/share/agent-browser/profiles/personal' "$REPO_ROOT/README.md"
-  grep -Fq '.local/share/agent-browser/profiles/work' "$REPO_ROOT/README.md"
+  grep -Fq '.local/share/agent-browser/profiles/personal' "$REPO_ROOT/REFERENCE.md"
+  grep -Fq '.local/share/agent-browser/profiles/work' "$REPO_ROOT/REFERENCE.md"
   grep -Fq '.local/share/agent-browser/profiles/work' \
     "$REPO_ROOT/plugins/local-skills/skills/agent-reach/SKILL.md"
   grep -Fq 'identity-specific' "$REPO_ROOT/configs/AGENTS.md"
@@ -2710,6 +2526,7 @@ JSONL
     --since '2026-01-01T00:00:00+00:00' \
     --rtk-events "$rtk_events" \
     --claude-dir "$claude_dir" \
+    --antigravity-dir "$TMPDIR_TEST/empty-antigravity" \
     --codex-dir "$codex_dir" \
     --format json
 
@@ -2854,16 +2671,6 @@ SH
   grep -q 'Provenance: Upstream:' "$skill"
 }
 
-@test "premortem skill frames assume-failure with likelihood-impact scoring" {
-  skill="$REPO_ROOT/plugins/local-skills/skills/premortem/SKILL.md"
-  [ -f "$skill" ]
-  grep -q '^name: premortem$' "$skill"
-  grep -q 'prospective hindsight' "$skill"
-  grep -qi 'likelihood' "$skill"
-  grep -qi 'impact' "$skill"
-  grep -q 'When NOT to use' "$skill"
-  grep -q 'Provenance: Mode: inspired-by' "$skill"
-}
 
 @test "README references every local skill (no undocumented skills)" {
   missing=""
@@ -2872,65 +2679,12 @@ SH
     [ -f "$d/SKILL.md" ] || continue
     found=$((found + 1))
     name="$(basename "$d")"
-    grep -q "skills/$name/SKILL.md" "$REPO_ROOT/README.md" || missing="$missing $name"
+    grep -q "skills/$name/SKILL.md" "$REPO_ROOT/REFERENCE.md" || missing="$missing $name"
   done
   # Guard against vacuous pass: if the skills path moves or the glob matches
   # nothing, found stays 0 and this test would otherwise enforce nothing.
   [ "$found" -gt 0 ] || { echo "no skills found under plugins/local-skills/skills/"; false; }
   [ -z "$missing" ] || { echo "skills missing from README:$missing"; false; }
-}
-
-_run_prune_retired_hooks() {
-  local home="$1" runner="$BATS_TEST_TMPDIR/run-prune-$RANDOM.sh"
-  {
-    echo 'source "'"$BATS_TEST_DIRNAME"'/../scripts/lib/common.sh"'
-    echo 'DRY_RUN=false'
-    echo 'CODEX_CONFIG_DIR="$HOME/.codex"'
-    sed -n '/^prune_retired_codex_hooks() {/,/^}/p' "$BATS_TEST_DIRNAME/../scripts/codex.sh"
-    echo 'prune_retired_codex_hooks'
-  } > "$runner"
-  HOME="$home" bash "$runner"
-}
-
-@test "codex.sh prunes leftover claude-mem hooks on a machine that never re-ran after uninstall" {
-  local home="$BATS_TEST_TMPDIR/stale"
-  mkdir -p "$home/.codex"
-  printf '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"node .../thedotmack/claude-mem/13.0.0/worker.js"}]}],"Stop":[{"hooks":[{"type":"command","command":"node .../thedotmack/claude-mem/13.0.0/summarize.js"},{"type":"command","command":"OTHER TOOL"}]}]}}' \
-    > "$home/.codex/hooks.json"
-
-  run _run_prune_retired_hooks "$home"
-  [ "$status" -eq 0 ]
-  [ "$output" = "2" ]
-
-  run python3 -c "
-import json;d=json.load(open('$home/.codex/hooks.json'))
-print(sorted(h['command'] for a in d['hooks'].values() for g in a for h in g['hooks']))"
-  [[ "$output" != *"claude-mem"* ]]
-  [[ "$output" == *"OTHER TOOL"* ]]  # does not delete another tool's hooks
-
-  [ -f "$home/.codex/hooks.json.pre-claude-mem-removal" ]
-}
-
-@test "codex.sh prune is a no-op on an already-clean hooks.json" {
-  local home="$BATS_TEST_TMPDIR/clean"
-  mkdir -p "$home/.codex"
-  printf '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"OTHER"}]}]}}' \
-    > "$home/.codex/hooks.json"
-
-  run _run_prune_retired_hooks "$home"
-  [ "$output" = "0" ]
-  [ ! -f "$home/.codex/hooks.json.pre-claude-mem-removal" ]
-}
-
-@test "codex.sh prune leaves an unparseable hooks.json alone and says so" {
-  local home="$BATS_TEST_TMPDIR/broken"
-  mkdir -p "$home/.codex"
-  printf '{ broken json' > "$home/.codex/hooks.json"
-
-  run _run_prune_retired_hooks "$home"
-  [ "$output" = "bad-hooks-file" ]
-  run cat "$home/.codex/hooks.json"
-  [ "$output" = "{ broken json" ]
 }
 
 _run_agents_compose() {
@@ -2988,15 +2742,17 @@ _run_agents_compose() {
   [ ! -e "$home/.codex/AGENTS.md.backup" ]
 }
 
-@test "always-loaded agent contracts leave the commit protocol to README" {
-  # If both fragments carry their own commit spec, the composed file dictates
-  # operational details on every turn. README solely owns the template.
-  run grep -Ei 'Commit message protocol|Confidence:|Rejected:' "$REPO_ROOT/configs/AGENTS.md"
-  [ "$status" -ne 0 ]
-  run grep -Ei 'commit protocol|lore_commit' "$REPO_ROOT/configs/codex/AGENTS.md"
-  [ "$status" -ne 0 ]
-  run grep -c 'Commit message protocol' "$REPO_ROOT/README.md"
-  [ "$output" = "1" ]
+@test "shared commit guidance follows repository history without mandatory trailers" {
+  shared="$REPO_ROOT/configs/AGENTS.md"
+  grep -Fq 'Follow repository rules first' "$shared"
+  grep -Fq 'non-merge commits' "$shared"
+  grep -Fq 'Conventional Commits with an optional scope' "$shared"
+  grep -Fq 'one logical change per commit' "$shared"
+  grep -Fq '72 characters or fewer' "$shared"
+  run grep -Ei 'commit.message protocol|commit-message section|lore_commit|trailer block|Confidence:|Scope-risk:' \
+    "$shared" "$REPO_ROOT/configs/codex/AGENTS.md" "$REPO_ROOT/configs/agents/git-master.md" \
+    "$REPO_ROOT/README.md" "$REPO_ROOT/REFERENCE.md"
+  [ "$status" -eq 1 ]
 }
 
 @test "llmwiki hooks resolve a python that has tomllib" {
@@ -3077,18 +2833,15 @@ _run_agents_compose() {
   grep -q 'lefthook install' "$REPO_ROOT/install.sh"
 }
 
-# A dry run that boots a LaunchAgent or publishes a port has already made the
-# change it promised not to make. install.sh loaded the llmwiki agents and ran
-# `tailscale serve` regardless of --dry-run, which put the vault on the tailnet
-# from a preview.
-@test "every launchd load and tailscale serve sits under a dry-run branch" {
+# A preview must never load LaunchAgents.
+@test "every launchd load sits under a dry-run branch" {
   run python3 - "$REPO_ROOT" <<'PY'
 import re
 import sys
 from pathlib import Path
 
 root = Path(sys.argv[1])
-side_effect = re.compile(r'^\s*(launchctl\s+(?:load|bootstrap)\b|tailscale\s+serve\b)')
+side_effect = re.compile(r'^\s*(launchctl\s+(?:load|bootstrap)\b)')
 guard = re.compile(r'^\s*(?:if|elif)\s+!?\s*\$DRY_RUN;\s*then')
 opener = re.compile(r'^\s*if\b')
 
@@ -3175,40 +2928,46 @@ SH
   [ "$(grep -c '^bootstrap$' "$LAUNCHCTL_LOG")" -eq 2 ]
 }
 
-@test "orca serve launcher starts only when the app is closed and advertises the tailnet address" {
-  home="$TMPDIR_TEST/orca-home"
-  bin="$TMPDIR_TEST/orca-bin"
-  mkdir -p "$home" "$bin"
-  cat > "$bin/orca" <<'SH'
-#!/bin/sh
-case "$1" in
-  status) printf 'appRunning: false\n' ;;
-  serve) printf 'orca %s\n' "$*" ;;
-esac
-SH
-  chmod +x "$bin/orca"
-
-  run env -i HOME="$home" ORCA_BIN="$bin/orca" ORCA_PAIRING_ADDRESS="wss://host.example.ts.net:1533" \
-    bash "$REPO_ROOT/scripts/orca-serve-launch.sh"
-
+@test "T3 casks install independently and remain managed across upgrades" {
+  run ruby -rpathname - "$REPO_ROOT/Brewfile" "$TMPDIR_TEST" <<'RUBY'
+HOMEBREW_PREFIX = Pathname.new(ARGV[1])
+def tap(*) end
+def brew(*) end
+def vscode(*) end
+def mas(*) end
+def cask(name, *)
+  @selected << name if name.start_with?("t3-code")
+end
+def File.directory?(path)
+  path == "/Applications/T3 Code (Beta).app" && $app
+end
+def File.executable?(path)
+  path == File.expand_path("~/.local/bin/t3") && $cli
+end
+def check(app, cli, expected)
+  $app, $cli, @selected = app, cli, []
+  load ARGV[0]
+  abort @selected.inspect unless @selected == expected
+end
+both = %w[t3-code t3-code-cli]
+check(false, false, both)
+check(true, false, ["t3-code-cli"])
+check(false, true, ["t3-code"])
+check(true, true, [])
+(HOMEBREW_PREFIX/"Caskroom").mkdir
+both.each { |name| (HOMEBREW_PREFIX/"Caskroom"/name).mkdir }
+check(true, true, both)
+RUBY
   [ "$status" -eq 0 ]
-  [[ "$output" == *"orca serve --port 1533 --pairing-address wss://host.example.ts.net:1533"* ]]
-  grep -q "appRunning: true" "$REPO_ROOT/scripts/orca-serve-launch.sh"
-  grep -q 'com.user.orca-serve' "$REPO_ROOT/configs/com.user.orca-serve.plist"
 }
 
-@test "orca serve port is owned by common.sh and reaches the LaunchAgent through the plist" {
-  common_port=$(sed -n 's/^ORCA_SERVE_PORT="\${ORCA_SERVE_PORT:-\([0-9]*\)}"$/\1/p' "$REPO_ROOT/scripts/lib/common.sh")
-  launcher_port=$(sed -n 's/^PORT="\${ORCA_SERVE_PORT:-\([0-9]*\)}"$/\1/p' "$REPO_ROOT/scripts/orca-serve-launch.sh")
-
-  [ "$common_port" = "1533" ]
-  [ "$launcher_port" = "$common_port" ]
-  grep -q '__ORCA_SERVE_PORT__' "$REPO_ROOT/configs/com.user.orca-serve.plist"
-  grep -q '__ORCA_SERVE_PORT__' "$REPO_ROOT/scripts/services.sh"
-  # A custom ORCA_BIN must reach the agent, or the launcher exits 78 in a loop.
-  grep -q '__ORCA_BIN__' "$REPO_ROOT/configs/com.user.orca-serve.plist"
-  grep -q 's|__ORCA_BIN__|' "$REPO_ROOT/scripts/services.sh"
-
-  run grep -nE 'ORCA_SERVE_PORT:-[0-9]+' "$REPO_ROOT/scripts/services.sh" "$REPO_ROOT/scripts/doctor.sh"
-  [ "$status" -eq 1 ]
+@test "README links the reference and shows the published tap command" {
+  grep -Fq 'brew install voidmatcha/tap/dotfiles && dotfiles-setup' "$REPO_ROOT/README.md"
+  grep -Fq '(REFERENCE.md)' "$REPO_ROOT/README.md"
+  [ -s "$REPO_ROOT/REFERENCE.md" ]
+  [ -x "$REPO_ROOT/scripts/dotfiles-setup" ]
+  bash -n "$REPO_ROOT/scripts/dotfiles-setup"
+  run "$REPO_ROOT/scripts/dotfiles-setup" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"--dry-run"* ]]
 }

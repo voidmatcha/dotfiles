@@ -1,6 +1,6 @@
 ---
 name: verify-output
-description: "Use when a prior AI answer, supplied text, report, or explicit claim needs fact-checking before you trust or publish it — especially numbers, file/command references, or causal/security statements headed into a README, PR, docs, report, or decision. Triggers include 'fact-check this answer', 'is this claim accurate', 'check this report for hallucinations', '이 답변 검증해줘', '이 주장 맞아', or '환각 확인'. Do not use for ordinary code test execution or general repository verification."
+description: "Use when a prior AI answer, supplied text, report, or explicit claim needs fact-checking before you trust or publish it — especially numbers, file/command references, or causal/security statements headed into a README, PR, docs, report, or decision. Triggers include 'fact-check this answer', 'is this claim accurate', 'check this report for hallucinations', '이 답변 검증해줘', '이 주장 맞아', or '환각 확인'. Route claims about a patch breaking callers, regressions, and fix verification to review-loop, even when phrased as 이 주장 맞아. Skip ordinary test execution."
 ---
 # Verify Output
 
@@ -31,6 +31,7 @@ requirements.
 2. **Extract claims**
    - List concrete claims: numbers, file names, commands run, behavior changes,
      security/safety statements, causal explanations, and recommendations.
+   - For a completion claim, map each requested outcome to the tested revision, environment and observable result. Flag stale checks, skipped cases, untested environments and claims based only on retry totals. Distinguish the evidence for a tool running from evidence for its intended effect.
    - Ignore purely stylistic phrasing unless it changes meaning.
 
 3. **Check evidence (try to refute first)**

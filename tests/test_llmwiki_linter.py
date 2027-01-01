@@ -71,6 +71,18 @@ class LinterTest(unittest.TestCase):
                 )
             )
 
+    def test_vendored_markdown_under_tmp_is_not_checked(self) -> None:
+        bad = "---\ntitle: Role: Team\n---\n"
+        with tempfile.TemporaryDirectory() as d:
+            vault = self._vault(d)
+            for folder in ("tmp/clone/docs", "library/tmp"):
+                (vault / folder).mkdir(parents=True)
+                (vault / folder / "bad.md").write_text(bad, encoding="utf-8")
+            errors, _ = LT.run(Path(d) / "h", vault, CFG.Config())
+            self.assertFalse(any("tmp/clone" in error for error in errors))
+            # Only the vault's own top-level tmp/ is skipped.
+            self.assertTrue(any("library/tmp/bad.md" in error for error in errors))
+
     def test_damaged_marker_is_an_error(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             vault = self._vault(d)

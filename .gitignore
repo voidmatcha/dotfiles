@@ -5,6 +5,8 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 configs/.gitconfig-*.backup*
+/configs/claude-settings.json.bak
+/.playwright-cli/
 .sisyphus/
 # Legacy run artifacts of the retired handover skill — never commit.
 .handover/
@@ -27,6 +29,25 @@ configs/.gitconfig-*.backup*
 # Claude hook runtime telemetry is per-session and machine-local.
 .claude/hooks/.logs/
 reviews/
+# Local Claude plugin eval reports may contain prompts and grader evidence.
+plugins/local-skills/evals/results/
 # Per-machine agent/skill Markdown overrides; see plugins/local-skills/CONVENTIONS.md.
 *.local.md
 *.local.mdc
+
+# Private environment, local credentials and machine-specific review artifacts
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+id_rsa
+id_ed25519
+credentials.json
+service-account*.json
+.improve/

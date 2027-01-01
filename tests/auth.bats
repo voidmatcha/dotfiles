@@ -204,28 +204,26 @@ teardown() {
   [[ "$output" == *$'exa\tenv-token\tpersonal-ro\tEXA_API_KEY\tkeychain:io.voidmatcha.dotfiles.EXA_API_KEY'* ]]
   [[ "$output" == *$'sentry\tenv-token\twork-ro\tSENTRY_AUTH_TOKEN\tkeychain:io.voidmatcha.dotfiles.custom.sentry'* ]]
   [[ "$output" == *$'git-https\tnative\tunscoped\t-\tgh auth git-credential (github.com, gist); git-credential-osxkeychain (other hosts)'* ]]
-  [[ "$output" == *$'linkedin-session\tbrowser-session\tunscoped\t-\t'"$TEST_HOME"'/.linkedin-mcp/profile'* ]]
+  [[ "$output" != *linkedin* ]]
   [[ "$output" == *"custom-registry"*$TEST_HOME/.config/dotfiles-auth/credentials.tsv* ]]
   [ ! -s "$AUTH_TEST_LOG" ]
   [[ "$output" != *"custom-secret"* ]]
 }
 
 @test "status distinguishes browser-managed social sessions from Keychain tokens" {
-  mkdir -p "$TEST_HOME/.linkedin-mcp/profile" "$TEST_HOME/.config/rdt-cli"
-  touch "$TEST_HOME/.linkedin-mcp/profile/Preferences"
+  mkdir -p "$TEST_HOME/.config/rdt-cli"
   touch "$TEST_HOME/.config/rdt-cli/credential.json"
 
-  cat > "$TEST_BIN/twitter" <<'SH'
-#!/bin/bash
-exit 0
-SH
-  chmod +x "$TEST_BIN/twitter"
+  # The status check first detects each client on PATH.
+  for client in twitter uvx rdt; do
+    ln -s /usr/bin/true "$TEST_BIN/$client"
+  done
 
   run env HOME="$TEST_HOME" PATH="$TEST_BIN:/usr/bin:/bin" \
     AUTH_TEST_LOG="$AUTH_TEST_LOG" /bin/bash "$REPO_ROOT/scripts/auth.sh" status
 
   [ "$status" -eq 0 ]
-  [[ "$output" == *"linkedin-session"*"profile present"* ]]
+  [[ "$output" != *linkedin* ]]
   [[ "$output" == *"twitter-session"*"browser-managed"* ]]
   [[ "$output" == *"reddit-session"*"stored"* ]]
   ! grep -q -- '-w' "$AUTH_TEST_LOG"
@@ -261,7 +259,7 @@ SH
     /bin/bash "$REPO_ROOT/scripts/auth.sh" setup social
 
   [ "$status" -eq 0 ]
-  grep -Fxq 'uvx mcp-server-linkedin@latest --login' "$social_log"
+  ! grep -q '^uvx' "$social_log"
   grep -Fxq 'twitter status' "$social_log"
   grep -Fxq 'open https://x.com/login' "$social_log"
   grep -Fxq 'rdt status' "$social_log"
@@ -315,7 +313,7 @@ SH
   grep -Fxq 'codex mcp login figma' "$browser_log"
   grep -Fxq 'codex mcp login atlassian-personal-ro' "$browser_log"
   grep -Fxq 'codex mcp login atlassian-work-ro' "$browser_log"
-  grep -Fxq 'uvx mcp-server-linkedin@latest --login' "$browser_log"
+  ! grep -q '^uvx' "$browser_log"
   grep -Fxq 'twitter status' "$browser_log"
   grep -Fxq 'rdt status' "$browser_log"
   grep -Fxq 'open https://www.figma.com/settings' "$browser_log"
@@ -359,7 +357,6 @@ SH
     setup social
 
   [ "$status" -eq 0 ]
-  [[ "$output" == *"uvx is not installed"* ]]
   [[ "$output" == *"twitter is not installed"* ]]
   [[ "$output" == *"rdt is not installed"* ]]
 }

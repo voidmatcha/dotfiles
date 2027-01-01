@@ -26,10 +26,17 @@ def _load(name: str):
 
 
 store = _load("store")
+config = _load("config")
 
 
 def record(home: Path, session_id: str, cwd: str, at: str) -> bool:
     """Record only when cwd changed, so the file does not grow per prompt hook."""
+    owner = home / "workspace-owner"
+    if owner.is_file():
+        target = Path(owner.read_text().strip())
+        if not target.is_absolute() or not (target / "capture.json").is_file():
+            raise RuntimeError("Workspace session store unavailable")
+        home = target
     path = home / "cwd.ndjson"
     rows, _ = store.read_json(path)
     for row in reversed(rows):
@@ -51,11 +58,12 @@ def build(home: Path) -> dict[str, list[tuple[str, str]]]:
     return index
 
 
-def project_at(index: dict, session_id: str, at: str, fallback: str) -> str:
+def project_at(index: dict, session_id: str, at: str, fallback: str, cfg=None) -> str:
     entries = index.get(session_id)
     if not entries:
         return fallback
     pos = bisect_right([e[0] for e in entries], at)
     if pos == 0:
         return fallback
-    return Path(entries[pos - 1][1]).name or fallback
+    cwd = entries[pos - 1][1]
+    return config.project_from_cwd(cwd, cfg) if Path(cwd).name else fallback
