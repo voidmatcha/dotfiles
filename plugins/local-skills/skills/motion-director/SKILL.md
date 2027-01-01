@@ -9,6 +9,8 @@ Start with the one change a viewer should remember. Infer a sensible duration, a
 
 ## Choose the workflow
 
+Default new code-driven product films to React and Remotion with the [production and scene QA workflow](references/remotion.md). Respect a requested engine or existing project. Keep the storyboard and motion ideas from the selected treatment, translating them to frame-driven React components. Retain the HTML workflow for existing canvas cuts and explicit HTML requests.
+
 Choose the treatment from the story. For a Barty-Bart request without a named style, use the brief to select one.
 
 - [Default](../explainer-default/SKILL.md) for a 45–90s product walkthrough with quiet UI close-ups.
@@ -25,7 +27,7 @@ Pick one time source and one exporter per film. Treat the Barty-Bart skills as a
 
 - For staged tweens read [GSAP core](../gsap-core/SKILL.md) and [timelines](../gsap-timeline/SKILL.md). Keep the timeline paused for offline capture.
 - For depth, camera moves or material lighting read [Three.js fundamentals](../threejs-fundamentals/SKILL.md). Add [Three.js animation](../threejs-animation/SKILL.md) for clips or rigs. Keep animation loops for interactive playback only.
-- For Remotion use the composition frame and fps, with the installed Remotion 3D guidance for ThreeCanvas. Prefer frame-derived props. For existing HyperFrames projects use its seek adapters. Let the host render and export. Never start a second renderer on the same canvas.
+- For Remotion use @remotion/gsap useGsapTimeline only for supported DOM and SVG tweens. Avoid callback state, plugin-driven scrolling and plain object targets in that hook. Use the composition frame and fps for numeric state, with the installed Remotion 3D guidance for ThreeCanvas. Prefer frame-derived props. For existing HyperFrames projects use its seek adapters. Let the host render and export. Never start a second renderer on the same canvas.
 - For standalone HTML use the project's absolute seek time in seconds. When combining GSAP and Three.js, bundle [seek-scene.mjs](scripts/seek-scene.mjs) with the project. Assign its returned function to window.draw or window.seek as required by the chosen renderer. Supply a paused GSAP timeline, optional Three.js mixers, a renderer, scene and camera. Set up assets and lights once before capture.
 
 Give each property one writer. For example, tween a parent group's position and let the mixer animate the child's bones. Avoid frame deltas, wall clocks, autoplay, independent requestAnimationFrame loops and callback-driven state during export. Test a late frame, an earlier frame, then the late frame again. Verify the two late frames match and the earlier frame differs during visible motion. Check clip looping and end poses separately.
@@ -33,6 +35,8 @@ Give each property one writer. For example, tween a parent group's position and 
 ## Separate motion from art direction
 
 When revising a film whose rhythm works, preserve the shot map, cue times, easing, transitions and audio sync. Treat a motion reference such as Barty-Bart as a source of movement. Choose its visual styling only when the brief calls for it.
+
+Before animation or a visual revision, define shared type styles, grid and color roles using the [film design system and continuity review](references/art-direction.md). Apply the [scale and proportion review](references/proportion.md) to reading holds and emphasis peaks. Review all shots together before final export. For a design-only revision, follow the motion preservation checks in that guide. For new Remotion films, include the full-frame spacing scan described in [scene QA](references/remotion.md).
 
 Before animating, compare a product shot, the densest proof frame and the end card. Derive a palette from an identifiable product detail. Give background, text, emphasis and status colors distinct jobs. Keep captured UI and code values faithful. If an accent overwhelms the footage, try a quieter field and reserve the accent for the action. Check contrast on both light and dark shots.
 
@@ -69,6 +73,8 @@ Build tension with a short opposite movement, accelerate through the change, the
 ## Produce and verify
 
 Use the project's renderer where available. For a portable silent HTML film use an inline canvas, local assets and a deterministic window.draw(t) in seconds. Reset transforms, alpha and clipping on each call. Seed procedural detail and derive state from absolute time so scrubbing works. Avoid wall clocks and network dependencies.
+
+For the bundled file-based renderer, embed trusted stills as data URLs and await image decoding before drawing. Export a still from the first image-backed beat before the full encode. A local file can display yet taint the canvas and prevent export.
 
 For draw-based silent films the bundled renderer requires Node, Chrome and FFmpeg. Copy package.json, package-lock.json and scripts/render.mjs into a project working directory preserving the scripts folder. Run npm ci there to install playwright-core outside the skill cache. From that working directory run
 

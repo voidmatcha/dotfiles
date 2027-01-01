@@ -33,7 +33,10 @@ try {
         const data=await page.evaluate(async t=>{
           if(window.VIDEO && t>=window.VIDEO.duration) throw Error('Beat outside film')
           await (window.seek??window.draw)(t)
-          return document.querySelector('canvas').toDataURL().split(',')[1]
+          try { return document.querySelector('canvas').toDataURL().split(',')[1] } catch (error) {
+            if (error.name !== 'SecurityError') throw error
+            throw new Error(error.message + ' Embed trusted image assets as data URLs before drawing.')
+          }
         },t)
         writeFileSync(dst,Buffer.from(data,'base64'))
       } else ff('-ss',String(t),'-i',resolve(file),'-frames:v','1',dst)

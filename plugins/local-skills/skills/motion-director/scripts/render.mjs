@@ -21,7 +21,10 @@ try{
    await window.draw(t)
    const c=document.querySelector('canvas')
    if(c.width!==width||c.height!==height)throw Error('Canvas size mismatch')
-   return c.toDataURL('image/png').split(',')[1]
+   try { return c.toDataURL('image/png').split(',')[1] } catch (error) {
+     if (error.name !== 'SecurityError') throw error
+     throw new Error(error.message + ' Embed trusted image assets as data URLs before drawing.')
+   }
  },{t,width,height}),'base64')
  if(still!==undefined)await writeFile(out,await frame(still))
  else{
